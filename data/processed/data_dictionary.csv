@@ -1,0 +1,25 @@
+﻿column_name,role,data_type,source,unit,description,used_for_training
+order_id,ID,String,Orders,-,Mã định danh duy nhất của đơn hàng,False
+customer_id,ID,String,Orders,-,Mã định danh khách hàng của đơn hàng,False
+approval_hours,Feature,Numeric,Orders,Hour,Thời gian từ lúc đặt hàng đến lúc xác nhận,True
+promised_days,Feature,Numeric,Orders,Day,Số ngày từ ngày xác nhận đến ngày giao dự kiến,True
+approval_dayofweek,Feature,Integer,Orders,0-6,"Thứ xác nhận đơn hàng, 0 là thứ Hai",True
+approval_hour,Feature,Integer,Orders,0-23,Giờ xác nhận đơn hàng,True
+is_weekend,Feature,Binary,Orders,0/1,Đơn hàng được xác nhận vào cuối tuần,True
+late_delivery,Target,Binary,Orders,0/1,1: Giao trễ; 0: Giao đúng hạn hoặc sớm,False
+total_items,Feature,Integer,Order Items,Item,Tổng số mục hàng trong đơn hàng,True
+unique_products,Feature,Integer,Order Items,Product,Số sản phẩm khác nhau trong đơn hàng,True
+total_price,Feature,Numeric,Order Items,BRL,Tổng giá trị hàng hóa,True
+total_freight,Feature,Numeric,Order Items,BRL,Tổng phí vận chuyển,True
+total_weight_g,Feature,Numeric,"Order Items, Products",Gram,Tổng khối lượng sản phẩm,True
+total_volume_cm3,Feature,Numeric,"Order Items, Products",cm3,Tổng thể tích sản phẩm,True
+total_sellers,Feature,Integer,Order Items,Seller,Số người bán khác nhau trong đơn hàng,True
+customer_state,Feature,Categorical,Customers,-,Bang nơi khách hàng nhận hàng,True
+max_distance_km,Feature,Numeric,"Customers, Sellers, Geolocation, Orders, Order Items",Kilometer,Khoảng cách Haversine lớn nhất từ người bán đến khách hàng,True
+mean_distance_km,Feature,Numeric,"Customers, Sellers, Geolocation, Orders, Order Items",Kilometer,Khoảng cách Haversine trung bình theo các mục hàng,True
+same_state_ratio,Feature,Numeric,"Customers, Sellers, Orders, Order Items",0-1,Tỷ lệ mục hàng có người bán cùng bang với khách hàng,True
+total_payment,Feature,Numeric,Payments,BRL,Tổng số tiền thanh toán,True
+payment_count,Feature,Integer,Payments,Record,Số bản ghi thanh toán của đơn hàng,True
+payment_type_count,Feature,Integer,Payments,Type,Số phương thức thanh toán khác nhau,True
+max_installments,Feature,Integer,Payments,Installment,Số kỳ trả góp lớn nhất,True
+split,Metadata,Categorical,Split Assignments,-,"Đánh dấu tập Train, Validation hoặc Test",False

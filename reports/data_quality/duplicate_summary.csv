@@ -1,0 +1,10 @@
+dataset,total_rows,duplicate_count,duplicate_percent
+orders,99441,0,0.0
+customers,99441,0,0.0
+items,112650,0,0.0
+payments,103886,0,0.0
+reviews,99224,0,0.0
+products,32951,0,0.0
+sellers,3095,0,0.0
+geo,1000163,261831,26.17883285024541
+category,71,0,0.0

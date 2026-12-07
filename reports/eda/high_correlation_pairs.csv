@@ -1,0 +1,4 @@
+feature_1,feature_2,correlation
+total_price,total_payment,0.9964975007770889
+total_weight_g,total_volume_cm3,0.8216875179910424
+max_distance_km,mean_distance_km,0.999556478721486

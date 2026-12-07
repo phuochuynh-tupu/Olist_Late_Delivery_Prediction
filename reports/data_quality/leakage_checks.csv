@@ -1,0 +1,39 @@
+﻿check_name,status,detail
+train_feature_count,PASS,Feature count: 20
+train_expected_features,PASS,Features match expected feature list
+train_forbidden_features,PASS,Forbidden features: []
+train_excluded_columns,PASS,"ID, target and split excluded from X"
+train_dictionary_match,PASS,Features match Data Dictionary
+validation_feature_count,PASS,Feature count: 20
+validation_expected_features,PASS,Features match expected feature list
+validation_forbidden_features,PASS,Forbidden features: []
+validation_excluded_columns,PASS,"ID, target and split excluded from X"
+validation_dictionary_match,PASS,Features match Data Dictionary
+test_feature_count,PASS,Feature count: 20
+test_expected_features,PASS,Features match expected feature list
+test_forbidden_features,PASS,Forbidden features: []
+test_excluded_columns,PASS,"ID, target and split excluded from X"
+test_dictionary_match,PASS,Features match Data Dictionary
+train_validation_overlap,PASS,Overlapping orders: 0
+train_test_overlap,PASS,Overlapping orders: 0
+validation_test_overlap,PASS,Overlapping orders: 0
+train_split_assignment,PASS,Order IDs match split_assignments.csv
+validation_split_assignment,PASS,Order IDs match split_assignments.csv
+test_split_assignment,PASS,Order IDs match split_assignments.csv
+train_target_correctness,PASS,Target matches actual and estimated dates
+validation_target_correctness,PASS,Target matches actual and estimated dates
+test_target_correctness,PASS,Target matches actual and estimated dates
+valid_time_cutoffs,PASS,Validation starts: 2018-04-12 08:32:31; Test starts: 2018-06-19 04:17:07
+train_valid_timestamps,PASS,Delivery timestamp >= prediction timestamp
+validation_valid_timestamps,PASS,Delivery timestamp >= prediction timestamp
+test_valid_timestamps,PASS,Delivery timestamp >= prediction timestamp
+train_time_range,PASS,Train approval < 2018-04-12 08:32:31
+validation_time_range,PASS,Validation is between two cutoffs
+test_time_range,PASS,Test approval >= 2018-06-19 04:17:07
+train_label_availability,PASS,All train labels known before validation
+validation_label_availability,PASS,All validation labels known before test
+item_features_availability,ASSUMPTION,"Order items, product IDs, seller IDs, prices and freight values are assumed known at order approval. The dataset does not provide complete historical timestamps to verify this."
+product_features_availability,ASSUMPTION,Product weight and dimensions are treated as information known at order approval.
+geolocation_features_availability,ASSUMPTION,Customer and seller locations and ZIP coordinates are treated as static reference information. Historical availability cannot be fully verified.
+payment_features_availability,ASSUMPTION,"Payment amounts, payment types and installments are assumed known at order approval. Payment timestamps are unavailable for verification."
+estimated_delivery_availability,ASSUMPTION,The estimated delivery date is assumed available at approval and not revised using future delivery information.
