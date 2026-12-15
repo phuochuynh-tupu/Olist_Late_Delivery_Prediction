@@ -498,3 +498,96 @@ Giai đoạn chuẩn bị dữ liệu đã xây dựng thành công bộ dữ li
 Dữ liệu đã được làm sạch, chia tập theo thời gian, kiểm tra các nguy cơ Data Leakage và vượt qua 10 bài kiểm thử tự động.
 
 Bộ dữ liệu hiện đã sẵn sàng để bàn giao cho giai đoạn tiền xử lý và xây dựng mô hình Machine Learning, với các giới hạn và giả định đã được ghi nhận.
+
+---
+
+## 13. Giai đoạn 2 – Tiền xử lý và huấn luyện mô hình
+
+**Thành viên 2 · Ngô Hoàng Long · MSSV 2451062023 · Nhóm 5**
+
+**Cập nhật tiến độ mục 11.** Thành viên 2 đã hoàn thành cả bốn nhiệm vụ của giai đoạn 2, gồm tiền xử lý dữ liệu, xây dựng Pipeline, xây dựng mô hình cơ sở và so sánh các mô hình.
+
+Từ 20 đặc trưng do thành viên 1 bàn giao, nhóm so sánh sáu cấu hình để xác định những đơn hàng cần ưu tiên theo dõi ngay khi xác nhận đơn. **Logistic Regression** đạt Average Precision (AP) cao nhất trên Validation với **0,1207**. Mô hình phát hiện **372 trong 535 đơn trễ**, đồng thời tạo **3.684 cảnh báo sai**.
+
+[Báo cáo thành viên 2](bao_cao_thanh_vien_2.md) · [Mã huấn luyện](scripts/tv2_modeling.py) · [Kết quả chi tiết](reports/modeling/validation_comparison.csv)
+
+### 13.1. Dữ liệu đầu vào
+
+Mỗi dòng đại diện cho một đơn hàng đã giao thành công. Nhãn `late_delivery` bằng 1 nếu đơn giao trễ và bằng 0 nếu giao đúng hạn hoặc sớm hơn dự kiến.
+
+| Tập dữ liệu | Số đơn | Vai trò |
+| --- | ---: | --- |
+| Train | 63.476 | Huấn luyện và kiểm định theo thời gian |
+| Validation | 12.237 | So sánh các mô hình trên cùng một giai đoạn |
+| Test | 14.265 | Dành cho đánh giá cuối cùng của thành viên 3 |
+
+Tập Train có 4.233 đơn trễ (6,67%). Trên Validation, tỷ lệ này giảm còn 4,37%. Vì vậy, mô hình luôn dự đoán đúng hạn vẫn đạt Accuracy 95,63% dù bỏ sót toàn bộ 535 đơn trễ. Nhóm ưu tiên **AP** để đánh giá khả năng xếp các đơn trễ lên đầu danh sách khi xét nhiều ngưỡng cảnh báo.
+
+### 13.2. Quy trình huấn luyện
+
+1. **Kiểm tra dữ liệu.** Kiểm tra cấu trúc 24 cột, nhãn nhị phân và mã đơn trùng giữa hai tập. Loại `order_id`, `customer_id`, `late_delivery` và `split` khỏi đầu vào mô hình.
+2. **Tiền xử lý.** Với 19 biến số, điền giá trị thiếu bằng trung vị rồi chuẩn hóa bằng `StandardScaler`. Với `customer_state`, điền giá trị phổ biến nhất rồi mã hóa one-hot. Pipeline tạo 46 cột khi học trên toàn bộ Train.
+3. **Xử lý mất cân bằng.** Logistic Regression và ba mô hình cây dùng `class_weight="balanced"`. KNN dùng 5 láng giềng có trọng số bằng nhau. Dummy dự đoán lớp phổ biến nhất để làm mốc so sánh.
+4. **Kiểm định theo thời gian.** Chia Train thành ba lượt kiểm định với cửa sổ huấn luyện mở rộng. Mỗi lượt chỉ học từ các đơn đã giao trước khi kỳ kiểm định bắt đầu. Ngày giao thực tế chỉ dùng để kiểm tra điều kiện này. Mỗi lượt học lại toàn bộ quy trình tiền xử lý trên phần huấn luyện của lượt đó.
+5. **Đánh giá trên Validation.** Huấn luyện lại từng cấu hình trên toàn bộ Train rồi dự đoán trên Validation. Tập Test chưa được sử dụng ở giai đoạn này.
+
+### 13.3. Kết quả so sánh
+
+Cột AP trung bình tổng hợp ba lượt kiểm định trên Train. Các cột còn lại đo trên Validation. Precision, Recall và F1 tính cho lớp giao trễ theo quyết định mặc định của từng mô hình.
+
+| Mô hình | AP trung bình | AP | ROC-AUC | Accuracy | Precision | Recall | F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Logistic Regression | 0,1361 | 0,1207 | 0,7647 | 68,56% | 9,17% | 69,53% | 0,1621 |
+| HistGradientBoosting | 0,1227 | 0,1114 | 0,7410 | 70,81% | 9,37% | 65,42% | 0,1639 |
+| Random Forest | 0,1134 | 0,0977 | 0,7003 | 95,36% | 17,65% | 1,68% | 0,0307 |
+| KNN | 0,0824 | 0,0534 | 0,5554 | 95,18% | 12,33% | 1,68% | 0,0296 |
+| Decision Tree | 0,0775 | 0,0494 | 0,5356 | 89,31% | 8,31% | 14,39% | 0,1053 |
+| Dummy | 0,0752 | 0,0437 | 0,5000 | 95,63% | 0,00% | 0,00% | 0,0000 |
+
+![Average Precision trên Validation của sáu cấu hình, xếp từ cao xuống thấp](reports/modeling/comparison.png)
+
+#### Vì sao chọn Logistic Regression?
+
+Logistic Regression đạt AP cao nhất ở cả ba lượt kiểm định, lần lượt là 0,0816, 0,1313 và 0,1955. Mô hình cũng dẫn đầu trên Validation. So với HistGradientBoosting, mô hình phát hiện thêm 22 đơn trễ nhưng tạo thêm 297 cảnh báo sai. HistGradientBoosting đạt F1 cao hơn một chút ở ngưỡng mặc định (0,1639 so với 0,1621).
+
+Với Logistic Regression, chỉ 372 trong 4.056 cảnh báo là đơn trễ thực sự (Precision 9,17%). Trong 535 đơn trễ thực tế, mô hình còn bỏ sót 163 đơn. Hai con số này cho thấy cần cân nhắc cả số cảnh báo sai và số đơn trễ bị bỏ sót khi chọn ngưỡng.
+
+[Xem ma trận nhầm lẫn, đường ROC và Precision–Recall của Logistic Regression](reports/modeling/Logistic_Regression.png)
+
+### 13.4. Hướng dẫn chạy lại quy trình huấn luyện
+
+Từ thư mục gốc của dự án, dùng môi trường Python 3.12 và kiểm tra ba tệp đầu vào sau.
+
+- `data/processed/train.csv`
+- `data/processed/validation.csv`
+- `data/raw/olist_orders_dataset.csv` cung cấp các mốc thời gian cho kiểm định.
+
+Cài các thư viện của nhóm và chạy toàn bộ quy trình bằng hai lệnh sau.
+
+```bash
+python -m pip install -r requirements.txt
+python scripts/tv2_modeling.py
+```
+
+Script ghi lại 7 biểu đồ PNG và 3 bảng CSV trong `reports/modeling/`. Nếu muốn xem từng bước, mở các notebook sau trong VS Code, chọn kernel của dự án và nhấn **Run All** trong từng notebook.
+
+| Notebook | Nội dung |
+| --- | --- |
+| [07 · Tiền xử lý](notebooks/07_preprocessing.ipynb) | Kiểm tra dữ liệu thiếu, tỷ lệ lớp và đầu ra của pipeline |
+| [08 · Baseline](notebooks/08_baseline.ipynb) | Thiết lập mốc so sánh bằng DummyClassifier |
+| [09 · Logistic Regression](notebooks/09_logistic_regression.ipynb) | Huấn luyện hồi quy logistic với trọng số cân bằng |
+| [10 · KNN](notebooks/10_knn.ipynb) | Phân loại theo đa số trong 5 láng giềng gần nhất |
+| [11 · Mô hình cây](notebooks/11_tree_models.ipynb) | Đánh giá Decision Tree, Random Forest và HistGradientBoosting |
+| [12 · So sánh mô hình](notebooks/12_model_comparison.ipynb) | Kiểm định theo thời gian, so sánh sáu cấu hình và xuất kết quả |
+
+### 13.5. Tra cứu kết quả
+
+- [folds.csv](reports/modeling/folds.csv) ghi thời gian, số đơn huấn luyện, số đơn kiểm định và số đơn bị loại ở từng kỳ.
+- [temporal_cv.csv](reports/modeling/temporal_cv.csv) lưu 18 kết quả ứng với 6 cấu hình trong 3 kỳ kiểm định.
+- [validation_comparison.csv](reports/modeling/validation_comparison.csv) lưu các chỉ số, số dự đoán đúng và sai theo từng lớp, AP trung bình và độ lệch chuẩn qua ba kỳ.
+
+### 13.6. Bàn giao cho thành viên 3
+
+Cấu hình đề xuất là `LogisticRegression(class_weight="balanced", max_iter=1000)` kết hợp với Pipeline ở mục 13.2. Điểm dự đoán dùng để xếp hạng rủi ro và chưa được hiệu chỉnh thành xác suất giao trễ.
+
+Thành viên 3 có thể tiếp tục tối ưu siêu tham số trên Train bằng các kỳ kiểm định theo thời gian, sau đó chọn ngưỡng trên Validation theo số đơn có thể kiểm tra mỗi ngày. Sau khi cố định cấu hình và ngưỡng, nhóm sẽ đánh giá trên Test, phân tích các trường hợp dự đoán sai và tổng hợp kết quả cho Dashboard Power BI.
