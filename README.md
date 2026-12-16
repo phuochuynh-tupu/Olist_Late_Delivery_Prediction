@@ -505,11 +505,11 @@ Bộ dữ liệu hiện đã sẵn sàng để bàn giao cho giai đoạn tiền
 
 **Thành viên 2 · Ngô Hoàng Long · MSSV 2451062023 · Nhóm 5**
 
-**Cập nhật tiến độ mục 11.** Thành viên 2 đã hoàn thành cả bốn nhiệm vụ của giai đoạn 2, gồm tiền xử lý dữ liệu, xây dựng Pipeline, xây dựng mô hình cơ sở và so sánh các mô hình.
+Giai đoạn này bao gồm kiểm tra dữ liệu, tiền xử lý, xây dựng Pipeline và so sánh mô hình. Kết quả dưới đây dùng để chọn ứng viên cho thành viên 3. Nhóm sẽ đánh giá trên Test sau khi chốt ngưỡng dự đoán.
 
 Từ 20 đặc trưng do thành viên 1 bàn giao, nhóm so sánh sáu cấu hình để xác định những đơn hàng cần ưu tiên theo dõi ngay khi xác nhận đơn. **Logistic Regression** đạt Average Precision (AP) cao nhất trên Validation với **0,1207**. Mô hình phát hiện **372 trong 535 đơn trễ**, đồng thời tạo **3.684 cảnh báo sai**.
 
-[Báo cáo thành viên 2](bao_cao_thanh_vien_2.md) · [Mã huấn luyện](scripts/tv2_modeling.py) · [Kết quả chi tiết](reports/modeling/validation_comparison.csv)
+[Báo cáo Markdown](bao_cao_thanh_vien_2.md) · [Báo cáo Word](reports/report_tv2.docx) · [Mã huấn luyện](scripts/train.py) · [So sánh trên Validation](reports/metrics/model_comparison.csv)
 
 ### 13.1. Dữ liệu đầu vào
 
@@ -554,22 +554,37 @@ Với Logistic Regression, chỉ 372 trong 4.056 cảnh báo là đơn trễ th�
 
 [Xem ma trận nhầm lẫn, đường ROC và Precision–Recall của Logistic Regression](reports/modeling/Logistic_Regression.png)
 
-### 13.4. Hướng dẫn chạy lại quy trình huấn luyện
+### 13.4. Mã nguồn và cách chạy
 
-Từ thư mục gốc của dự án, dùng môi trường Python 3.12 và kiểm tra ba tệp đầu vào sau.
+| File | Chức năng |
+| --- | --- |
+| [config.py](scripts/config.py) | Khai báo đường dẫn, 20 đặc trưng, nhãn, số kỳ kiểm định và hạt giống ngẫu nhiên. |
+| [preprocessing.py](scripts/preprocessing.py) | Kiểm tra dữ liệu, tạo Pipeline mới, thống kê lớp và xác định các kỳ kiểm định. |
+| [baseline.py](scripts/baseline.py) | Đánh giá DummyClassifier với chiến lược chọn lớp phổ biến nhất. |
+| [train.py](scripts/train.py) | Khởi tạo mô hình, huấn luyện và xuất bảng kết quả cùng biểu đồ. |
+| [model_comparison.py](scripts/model_comparison.py) | Tính chỉ số, đối chiếu với ma trận nhầm lẫn và tổng hợp kết quả. |
 
-- `data/processed/train.csv`
-- `data/processed/validation.csv`
-- `data/raw/olist_orders_dataset.csv` cung cấp các mốc thời gian cho kiểm định.
+Chạy các lệnh từ thư mục gốc trong môi trường Python 3.12 đã cài [các thư viện của nhóm](requirements.txt). Cần hai tệp `data/processed/train.csv`, `data/processed/validation.csv` và tệp thời gian `data/raw/olist_orders_dataset.csv`.
 
-Cài các thư viện của nhóm và chạy toàn bộ quy trình bằng hai lệnh sau.
+**Kiểm tra bản bàn giao.** Lệnh sau chạy [các kiểm thử của thành viên 2](tests/test_tv2.py), bao gồm việc tính lại mô hình cơ sở. Các kiểm thử ghi tệp tạm riêng và giữ nguyên kết quả đã lưu.
 
 ```bash
-python -m pip install -r requirements.txt
-python scripts/tv2_modeling.py
+python -m unittest discover -s tests -p "test_tv2.py" -v
 ```
 
-Script ghi lại 7 biểu đồ PNG và 3 bảng CSV trong `reports/modeling/`. Nếu muốn xem từng bước, mở các notebook sau trong VS Code, chọn kernel của dự án và nhấn **Run All** trong từng notebook.
+**Cập nhật sáu bảng sau khi chạy notebook 12.** Lệnh sau đọc ba bảng trong `reports/modeling/`, đối chiếu với dữ liệu đầu vào rồi xuất lại `reports/metrics/`. Lệnh này không huấn luyện lại mô hình.
+
+```bash
+python scripts/model_comparison.py
+```
+
+**Huấn luyện lại để đối chiếu.** Lệnh sau ghi vào thư mục riêng, giữ nguyên các số liệu trong báo cáo.
+
+```bash
+python scripts/train.py --reports-dir reports/kiem_tra_tv2
+```
+
+Khi bỏ tùy chọn `--reports-dir`, lệnh huấn luyện sẽ cập nhật cả `reports/modeling/` và `reports/metrics/`. Lệnh cũ `python scripts/tv2_modeling.py` gọi cùng quy trình. Các số liệu đã công bố sử dụng Python 3.12.7, pandas 3.1.2 và scikit-learn 1.9.1. Khi thay đổi môi trường, cần đối chiếu kết quả trước khi thay số trong báo cáo.
 
 | Notebook | Nội dung |
 | --- | --- |
@@ -580,11 +595,18 @@ Script ghi lại 7 biểu đồ PNG và 3 bảng CSV trong `reports/modeling/`. 
 | [11 · Mô hình cây](notebooks/11_tree_models.ipynb) | Đánh giá Decision Tree, Random Forest và HistGradientBoosting |
 | [12 · So sánh mô hình](notebooks/12_model_comparison.ipynb) | Kiểm định theo thời gian, so sánh sáu cấu hình và xuất kết quả |
 
-### 13.5. Tra cứu kết quả
+### 13.5. Bảng kết quả và biểu đồ
 
-- [folds.csv](reports/modeling/folds.csv) ghi thời gian, số đơn huấn luyện, số đơn kiểm định và số đơn bị loại ở từng kỳ.
-- [temporal_cv.csv](reports/modeling/temporal_cv.csv) lưu 18 kết quả ứng với 6 cấu hình trong 3 kỳ kiểm định.
-- [validation_comparison.csv](reports/modeling/validation_comparison.csv) lưu các chỉ số, số dự đoán đúng và sai theo từng lớp, AP trung bình và độ lệch chuẩn qua ba kỳ.
+| File trong `reports/metrics/` | Cách đọc |
+| --- | --- |
+| [input_checks.csv](reports/metrics/input_checks.csv) | Mỗi dòng là một điều kiện đã kiểm tra (`PASS`) hoặc thống kê mô tả (`INFO`). Nếu có vi phạm, chương trình dừng và nêu điều kiện cụ thể. |
+| [class_balance.csv](reports/metrics/class_balance.csv) | Số đơn và tỷ lệ của từng lớp trên Train và Validation. Trọng số huấn luyện chỉ tính trên Train. |
+| [baseline_metrics.csv](reports/metrics/baseline_metrics.csv) | Một dòng Dummy với chỉ số Validation và thống kê AP qua ba kỳ. |
+| [model_comparison.csv](reports/metrics/model_comparison.csv) | Sáu cấu hình trên Validation. `AP_cv_mean` và `AP_cv_std` là trung bình và độ lệch chuẩn AP qua ba kỳ trên Train. |
+| [folds.csv](reports/metrics/folds.csv) | Thời gian từng kỳ, số đơn huấn luyện, số đơn kiểm định và số đơn chưa có nhãn lúc bắt đầu kỳ. |
+| [temporal_cv.csv](reports/metrics/temporal_cv.csv) | Mỗi dòng ứng với một mô hình và một kỳ, tổng cộng 18 dòng. |
+
+Thư mục [modeling](reports/modeling/) giữ các biểu đồ và ba bảng gốc của notebook 12. Bảng `model_comparison.csv` giữ nguyên số liệu từ `validation_comparison.csv`. Hai tệp kiểm định theo thời gian được giữ nguyên tên và nội dung ở cả hai thư mục.
 
 ### 13.6. Bàn giao cho thành viên 3
 
