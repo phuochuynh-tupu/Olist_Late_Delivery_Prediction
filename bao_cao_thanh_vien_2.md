@@ -99,13 +99,16 @@ HistGradientBoosting đạt F1 cao nhất (0,1639 so với 0,1621). So với c�
 
 ## 4. Xác nhận bàn giao cho thành viên 3
 
-Thành viên 2 đã đưa mã nguồn, báo cáo và kết quả lên nhánh `thanh-vien-2`. Thành viên 3 có thể sử dụng các sản phẩm sau để kiểm tra Pipeline và tối ưu mô hình.
+Các tệp dưới đây phục vụ việc kiểm tra Pipeline và tối ưu mô hình của thành viên 3. Ngày tiếp nhận sẽ được ghi khi thành viên 3 xác nhận.
 
 **Sản phẩm bàn giao**
 
 - Sáu notebook gồm [07 – Tiền xử lý](notebooks/07_preprocessing.ipynb), [08 – Mô hình cơ sở](notebooks/08_baseline.ipynb), [09 – Logistic Regression](notebooks/09_logistic_regression.ipynb), [10 – KNN](notebooks/10_knn.ipynb), [11 – Mô hình cây](notebooks/11_tree_models.ipynb) và [12 – So sánh mô hình](notebooks/12_model_comparison.ipynb).
-- [Mã nguồn huấn luyện và đánh giá](scripts/tv2_modeling.py) để chạy lại toàn bộ quy trình so sánh.
-- Ba bảng kết quả gồm [mốc chia kỳ](reports/modeling/folds.csv), [18 lượt kiểm định](reports/modeling/temporal_cv.csv) và [kết quả Validation](reports/modeling/validation_comparison.csv).
+- Năm tệp mã nguồn gồm [cấu hình](scripts/config.py), [tiền xử lý](scripts/preprocessing.py), [mô hình cơ sở](scripts/baseline.py), [huấn luyện](scripts/train.py) và [so sánh](scripts/model_comparison.py). Lệnh [tv2_modeling.py](scripts/tv2_modeling.py) vẫn dùng được.
+- Hai bảng [kiểm tra đầu vào](reports/metrics/input_checks.csv) và [phân bố lớp](reports/metrics/class_balance.csv). Có 341 đơn Train và 58 đơn Validation thiếu ít nhất một giá trị đầu vào.
+- Hai bảng [mô hình cơ sở](reports/metrics/baseline_metrics.csv) và [so sánh trên Validation](reports/metrics/model_comparison.csv).
+- Hai bảng [mốc chia kỳ](reports/metrics/folds.csv) và [18 lượt kiểm định](reports/metrics/temporal_cv.csv).
+- [Báo cáo Word](reports/report_tv2.docx) và [kiểm thử thành viên 2](tests/test_tv2.py).
 - [Bảy biểu đồ](reports/modeling/) gồm sáu hình đánh giá từng cấu hình và một hình so sánh AP.
 
 **Lưu ý khi tiếp nhận**
