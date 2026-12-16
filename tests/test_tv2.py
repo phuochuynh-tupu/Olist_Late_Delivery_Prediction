@@ -98,7 +98,10 @@ class TestTV2(unittest.TestCase):
             for path in files:
                 if path.name in ("class_balance.csv", "input_checks.csv"):
                     continue  # Hai bảng được so sánh theo từng cột ở các kiểm thử riêng.
-                self.assertEqual(path.read_bytes(), (self.directory / path.name).read_bytes())
+                self.assertEqual(
+                    path.read_text(encoding="utf-8"),
+                    (self.directory / path.name).read_text(encoding="utf-8")
+                )
 
     def test_inconsistent_confusion_matrix_is_rejected(self):
         scores = pd.read_csv(self.directory / "model_comparison.csv")
