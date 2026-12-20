@@ -1,0 +1,1073 @@
+"""Giải thích Feature Importance, phân tích lỗi và tạo báo cáo Word cho Thành viên 3.
+
+Nhiệm vụ 07 (Thành viên 3 – Tuần 3):
+1. Giải thích mức độ quan trọng của đặc trưng qua hệ số chuẩn hóa (Odds Ratio)
+   của mô hình Logistic Regression đã khóa và Permutation Importance.
+2. Phân tích lỗi chuyên sâu (FP, FN, TP, TN) theo ngưỡng hứa giao, tuyến vận chuyển,
+   bang khách hàng và hiện tượng dịch chuyển phân phối theo thời gian trên Test.
+3. Tổng hợp nhận xét, hạn chế và xuất báo cáo `reports/report_tv3.docx` kế thừa
+   định dạng chuẩn của nhóm (không dùng Test để tối ưu lại mô hình hay ngưỡng).
+"""
+
+import argparse
+import json
+import sys
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+import numpy as np
+import pandas as pd
+import sklearn
+from sklearn.inspection import permutation_importance
+
+if __package__:
+    from . import config as cfg
+    from .model_tuning import build_locked_pipeline, load_best_params
+    from .preprocessing import prepare_data
+else:
+    import config as cfg
+    from model_tuning import build_locked_pipeline, load_best_params
+    from preprocessing import prepare_data
+
+
+FEATURE_GROUPS = {
+    "approval_hours": "Thời gian",
+    "promised_days": "Thời gian",
+    "approval_dayofweek": "Thời gian",
+    "approval_hour": "Thời gian",
+    "is_weekend": "Thời gian",
+    "total_items": "Sản phẩm",
+    "unique_products": "Sản phẩm",
+    "total_price": "Sản phẩm",
+    "total_freight": "Sản phẩm",
+    "total_weight_g": "Sản phẩm",
+    "total_volume_cm3": "Sản phẩm",
+    "total_sellers": "Sản phẩm",
+    "customer_state": "Địa lý",
+    "max_distance_km": "Địa lý",
+    "mean_distance_km": "Địa lý",
+    "same_state_ratio": "Địa lý",
+    "total_payment": "Thanh toán",
+    "payment_count": "Thanh toán",
+    "payment_type_count": "Thanh toán",
+    "max_installments": "Thanh toán",
+}
+
+FEATURE_IMPORTANCE_COLUMNS = [
+    "importance_rank",
+    "encoded_feature",
+    "source_feature",
+    "feature_group",
+    "coefficient",
+    "abs_coefficient",
+    "importance_share_pct",
+    "odds_ratio",
+    "direction",
+    "source_perm_ap_drop_val",
+    "source_perm_ap_std_val",
+    "source_perm_ap_drop_test",
+    "source_perm_ap_std_test",
+    "description",
+]
+
+ERROR_ANALYSIS_COLUMNS = [
+    "analysis_type",
+    "segment",
+    "n_orders",
+    "share_pct",
+    "TP",
+    "FP",
+    "FN",
+    "TN",
+    "actual_late_rate_pct",
+    "predicted_alert_rate_pct",
+    "precision_pct",
+    "recall_pct",
+    "error_rate_pct",
+    "mean_predicted_prob",
+    "mean_promised_days",
+    "median_promised_days",
+    "mean_max_distance_km",
+    "mean_same_state_ratio",
+    "mean_total_freight",
+    "insight",
+]
+
+PROTECTED_ARTIFACTS = (
+    "best_params.json",
+    "tuning_results.csv",
+    "final_metrics.csv",
+    "confusion_matrix.csv",
+    "predictions.csv",
+)
+
+
+def snapshot_protected_files(metrics_dir: Path) -> dict[str, bytes]:
+    """Chụp bản sao byte các tệp đã chốt để đảm bảo không bị sửa ngược theo Test."""
+    snapshots = {}
+    for name in PROTECTED_ARTIFACTS:
+        path = metrics_dir / name
+        if not path.is_file():
+            raise FileNotFoundError(f"Thiếu tệp kết quả tiên quyết từ bước trước: {path}")
+        snapshots[name] = path.read_bytes()
+    return snapshots
+
+
+def verify_no_test_retuning(metrics_dir: Path, snapshots: dict[str, bytes]) -> None:
+    """Xác nhận toàn bộ tệp mô hình, ngưỡng và kết quả Test không bị thay đổi."""
+    for name, before_bytes in snapshots.items():
+        after_bytes = (metrics_dir / name).read_bytes()
+        if after_bytes != before_bytes:
+            raise AssertionError(
+                f"Vi phạm nguyên tắc không tối ưu lại theo Test: {metrics_dir / name} đã thay đổi."
+            )
+
+
+def compute_feature_importance(
+    data, test_df: pd.DataFrame, pipe
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Tính tầm quan trọng theo trọng số chuẩn hóa Logistic Regression và Permutation Importance."""
+    dict_df = pd.read_csv(cfg.PROCESSED / "data_dictionary.csv")
+    desc_map = dict_df.set_index("column_name")["description"].to_dict()
+
+    prep = pipe.named_steps["prep"]
+    clf = pipe.named_steps["model"]
+    cat_encoder = prep.named_transformers_["cat"].named_steps["encode"]
+    cat_names = cat_encoder.get_feature_names_out(cfg.CATEGORICAL).tolist()
+    encoded_names = list(cfg.NUMERIC) + cat_names
+
+    coefs = np.asarray(clf.coef_[0], dtype=float)
+    if len(coefs) != len(encoded_names):
+        raise ValueError(
+            f"Số hệ số ({len(coefs)}) không khớp số đặc trưng mã hóa ({len(encoded_names)})."
+        )
+
+    perm_val = permutation_importance(
+        pipe,
+        data.validation[cfg.FEATURES],
+        data.validation[cfg.TARGET],
+        scoring="average_precision",
+        n_repeats=10,
+        random_state=cfg.SEED,
+        n_jobs=1,
+    )
+    perm_test = permutation_importance(
+        pipe,
+        test_df[cfg.FEATURES],
+        test_df[cfg.TARGET],
+        scoring="average_precision",
+        n_repeats=10,
+        random_state=cfg.SEED,
+        n_jobs=1,
+    )
+
+    raw_perm_df = pd.DataFrame(
+        {
+            "source_feature": cfg.FEATURES,
+            "feature_group": [FEATURE_GROUPS[f] for f in cfg.FEATURES],
+            "perm_ap_drop_val": perm_val.importances_mean,
+            "perm_ap_std_val": perm_val.importances_std,
+            "perm_ap_drop_test": perm_test.importances_mean,
+            "perm_ap_std_test": perm_test.importances_std,
+            "description": [str(desc_map.get(f, "")) for f in cfg.FEATURES],
+        }
+    ).sort_values("perm_ap_drop_val", ascending=False, kind="mergesort").reset_index(drop=True)
+    raw_perm_map = raw_perm_df.set_index("source_feature").to_dict(orient="index")
+
+    abs_coefs = np.abs(coefs)
+    total_abs = float(abs_coefs.sum())
+    rows = []
+    for enc_name, coef_val, abs_val in zip(encoded_names, coefs, abs_coefs):
+        src = enc_name if enc_name in cfg.NUMERIC else "customer_state"
+        if coef_val > 0:
+            direction = "Tăng nguy cơ trễ (+)"
+        elif coef_val < 0:
+            direction = "Giảm nguy cơ trễ (-)"
+        else:
+            direction = "Trung tính (0)"
+        perm_info = raw_perm_map[src]
+        base_desc = str(desc_map.get(src, ""))
+        if src == "customer_state":
+            state_code = enc_name.replace("customer_state_", "", 1)
+            desc = f"{base_desc} (Mã hóa one-hot cho bang {state_code})"
+        else:
+            desc = base_desc
+
+        rows.append(
+            {
+                "importance_rank": 0,
+                "encoded_feature": enc_name,
+                "source_feature": src,
+                "feature_group": FEATURE_GROUPS[src],
+                "coefficient": float(coef_val),
+                "abs_coefficient": float(abs_val),
+                "importance_share_pct": float(100.0 * abs_val / total_abs) if total_abs > 0 else 0.0,
+                "odds_ratio": float(np.exp(coef_val)),
+                "direction": direction,
+                "source_perm_ap_drop_val": float(perm_info["perm_ap_drop_val"]),
+                "source_perm_ap_std_val": float(perm_info["perm_ap_std_val"]),
+                "source_perm_ap_drop_test": float(perm_info["perm_ap_drop_test"]),
+                "source_perm_ap_std_test": float(perm_info["perm_ap_std_test"]),
+                "description": desc,
+            }
+        )
+
+    fi_df = (
+        pd.DataFrame(rows)
+        .sort_values(by=["abs_coefficient", "encoded_feature"], ascending=[False, True], kind="mergesort")
+        .reset_index(drop=True)
+    )
+    fi_df["importance_rank"] = np.arange(1, len(fi_df) + 1)
+    fi_df = fi_df[FEATURE_IMPORTANCE_COLUMNS]
+
+    if len(fi_df) != len(encoded_names):
+        raise ValueError("Số dòng feature_importance.csv không khớp số đặc trưng mã hóa.")
+    if not np.isclose(fi_df["importance_share_pct"].sum(), 100.0, atol=1e-9, rtol=0.0):
+        raise ValueError("Tổng tỷ trọng importance_share_pct không bằng 100%.")
+
+    return fi_df, raw_perm_df
+
+
+def _safe_mean(series: pd.Series) -> float:
+    clean = series.dropna()
+    return float(clean.mean()) if not clean.empty else 0.0
+
+
+def _safe_median(series: pd.Series) -> float:
+    clean = series.dropna()
+    return float(clean.median()) if not clean.empty else 0.0
+
+
+def _summarize_segment(
+    df_sub: pd.DataFrame,
+    total_n: int,
+    analysis_type: str,
+    segment: str,
+    insight: str,
+) -> dict:
+    """Tổng hợp thống kê phân loại và đặc trưng cho một phân khúc dữ liệu."""
+    n = int(len(df_sub))
+    if n == 0:
+        return {
+            "analysis_type": analysis_type,
+            "segment": segment,
+            "n_orders": 0,
+            "share_pct": 0.0,
+            "TP": 0,
+            "FP": 0,
+            "FN": 0,
+            "TN": 0,
+            "actual_late_rate_pct": 0.0,
+            "predicted_alert_rate_pct": 0.0,
+            "precision_pct": 0.0,
+            "recall_pct": 0.0,
+            "error_rate_pct": 0.0,
+            "mean_predicted_prob": 0.0,
+            "mean_promised_days": 0.0,
+            "median_promised_days": 0.0,
+            "mean_max_distance_km": 0.0,
+            "mean_same_state_ratio": 0.0,
+            "mean_total_freight": 0.0,
+            "insight": insight,
+        }
+
+    tp = int((df_sub["outcome"] == "TP").sum())
+    fp = int((df_sub["outcome"] == "FP").sum())
+    fn = int((df_sub["outcome"] == "FN").sum())
+    tn = int((df_sub["outcome"] == "TN").sum())
+    actual_pos = tp + fn
+    alerts = tp + fp
+
+    return {
+        "analysis_type": analysis_type,
+        "segment": str(segment),
+        "n_orders": n,
+        "share_pct": float(100.0 * n / total_n),
+        "TP": tp,
+        "FP": fp,
+        "FN": fn,
+        "TN": tn,
+        "actual_late_rate_pct": float(100.0 * actual_pos / n),
+        "predicted_alert_rate_pct": float(100.0 * alerts / n),
+        "precision_pct": float(100.0 * tp / alerts) if alerts > 0 else 0.0,
+        "recall_pct": float(100.0 * tp / actual_pos) if actual_pos > 0 else 0.0,
+        "error_rate_pct": float(100.0 * (fp + fn) / n),
+        "mean_predicted_prob": _safe_mean(df_sub["predicted_probability"]),
+        "mean_promised_days": _safe_mean(df_sub["promised_days"]),
+        "median_promised_days": _safe_median(df_sub["promised_days"]),
+        "mean_max_distance_km": _safe_mean(df_sub["max_distance_km"]),
+        "mean_same_state_ratio": _safe_mean(df_sub["same_state_ratio"]),
+        "mean_total_freight": _safe_mean(df_sub["total_freight"]),
+        "insight": insight,
+    }
+
+
+def _attach_outcomes(df: pd.DataFrame, prob: np.ndarray, threshold: float) -> pd.DataFrame:
+    """Gắn nhãn dự đoán và outcome (TP/FP/FN/TN) cho một tập dữ liệu bất kỳ."""
+    y = df[cfg.TARGET].to_numpy(dtype=int)
+    pred = (prob >= threshold).astype(int)
+    outcomes = np.where(
+        (y == 1) & (pred == 1),
+        "TP",
+        np.where(
+            (y == 0) & (pred == 1),
+            "FP",
+            np.where((y == 1) & (pred == 0), "FN", "TN"),
+        ),
+    )
+    out = df.copy()
+    out["predicted_probability"] = prob.astype(float)
+    out["predicted_label"] = pred
+    out["outcome"] = outcomes
+    return out
+
+
+def compute_error_analysis(
+    data, test_df: pd.DataFrame, predictions_df: pd.DataFrame, pipe, locked_threshold: float
+) -> pd.DataFrame:
+    """Phân tích đa chiều lỗi dự đoán trên Test và hiện tượng dịch chuyển phân phối theo thời gian."""
+    merged = test_df.merge(
+        predictions_df[["order_id", "predicted_probability", "predicted_label", "outcome"]],
+        on="order_id",
+        how="inner",
+        validate="one_to_one",
+    )
+    if len(merged) != len(test_df):
+        raise ValueError("Không thể ghép đủ 14.265 đơn giữa test.csv và predictions.csv.")
+
+    n_test = len(merged)
+    rows = []
+
+    # 1. Hồ sơ 4 nhóm kết quả (outcome_profile)
+    outcome_insights = {
+        "TP": "Đơn trễ phát hiện đúng: hạn giao ngắn (TB ~13,0 ngày), liên bang xa (~876,7 km), cước cao.",
+        "FP": "Cảnh báo sai: đơn liên bang xa (~944,0 km, nội bang rất thấp 7,5%) có hạn giao TB 17,6 ngày nhưng thực tế vẫn giao kịp.",
+        "FN": "Đơn trễ bị bỏ sót: tập trung ở đơn nội bang gần (82,8% cùng bang, trung vị ~82,3 km) với SLA rất gấp (trung vị 8,0 ngày).",
+        "TN": "Đơn đúng hạn nhận diện đúng: hạn giao rộng rãi (TB ~19,5 ngày), xác suất trễ trung bình thấp (6,5%).",
+    }
+    for outcome in ("TP", "FP", "FN", "TN"):
+        sub = merged.loc[merged["outcome"] == outcome]
+        rows.append(
+            _summarize_segment(
+                sub, n_test, "outcome_profile", outcome, outcome_insights[outcome]
+            )
+        )
+
+    # 2. Theo nhóm số ngày hứa giao (by_promised_days_bin)
+    bins = [-np.inf, 10, 15, 22, np.inf]
+    labels = ["<=10 ngày (gấp)", "11-15 ngày", "16-22 ngày", ">22 ngày (rộng)"]
+    merged["promised_bin"] = pd.cut(merged["promised_days"], bins=bins, labels=labels)
+    for lbl in labels:
+        sub = merged.loc[merged["promised_bin"] == lbl]
+        if lbl == "<=10 ngày (gấp)":
+            insight = "Nhóm SLA gấp: chứa nhiều đơn nội bang cự ly gần, tập trung lượng lớn FN bỏ sót khi rủi ro đột xuất tại chặng cuối."
+        elif lbl == "11-15 ngày":
+            insight = "Nhóm trung bình ngắn: xác suất dự đoán thường vượt ngưỡng 0,1153 tạo nhiều cảnh báo."
+        elif lbl == "16-22 ngày":
+            insight = "Nhóm trung bình dài: tỷ lệ trễ thực tế thấp hơn Train quá khứ nhưng đơn liên bang vẫn bị gắn cờ FP."
+        else:
+            insight = "Nhóm SLA rộng (>22 ngày): xác suất trễ rất thấp, ít phát sinh cảnh báo sai."
+        rows.append(_summarize_segment(sub, n_test, "by_promised_days_bin", lbl, insight))
+
+    # 3. Theo tuyến vận chuyển (by_shipping_route)
+    route = np.where(
+        merged["same_state_ratio"] == 1.0,
+        "Nội bang (same_state=1)",
+        np.where(
+            merged["max_distance_km"].isna(),
+            "Liên bang thiếu tọa độ",
+            np.where(
+                merged["max_distance_km"] < 500.0,
+                "Liên bang gần (<500km)",
+                "Liên bang xa (>=500km)",
+            ),
+        ),
+    )
+    merged["shipping_route"] = route
+    route_order = [
+        ("Nội bang (same_state=1)", "Nội bang: ít phát sinh FP nhưng đóng góp phần lớn số đơn bị bỏ sót (FN) do hệ số nội bang làm giảm điểm rủi ro."),
+        ("Liên bang gần (<500km)", "Liên bang cự ly gần: cân bằng tương đối giữa cảnh báo và tỷ lệ trễ thực tế."),
+        ("Liên bang xa (>=500km)", "Liên bang cự ly xa: nguồn gốc chính gây FP khi hạn giao trên Test rút ngắn nhưng vận chuyển thực tế đã nhanh hơn."),
+        ("Liên bang thiếu tọa độ", "Đơn liên bang thiếu tọa độ địa lý: được điền median từ Train nên xác suất chịu ảnh hưởng chủ yếu bởi bang và SLA."),
+    ]
+    for r_name, r_insight in route_order:
+        sub = merged.loc[merged["shipping_route"] == r_name]
+        if not sub.empty:
+            rows.append(_summarize_segment(sub, n_test, "by_shipping_route", r_name, r_insight))
+
+    # 4. Theo từng bang khách hàng (by_customer_state)
+    state_groups = []
+    for state, sub in merged.groupby("customer_state"):
+        fp_cnt = int((sub["outcome"] == "FP").sum())
+        fn_cnt = int((sub["outcome"] == "FN").sum())
+        tp_cnt = int((sub["outcome"] == "TP").sum())
+        late_pct = 100.0 * (tp_cnt + fn_cnt) / len(sub)
+        alert_pct = 100.0 * (tp_cnt + fp_cnt) / len(sub)
+        insight = (
+            f"Bang {state}: trễ thực tế {late_pct:.1f}%, tỷ lệ cảnh báo {alert_pct:.1f}% "
+            f"(FP={fp_cnt}, FN={fn_cnt})."
+        )
+        rec = _summarize_segment(sub, n_test, "by_customer_state", state, insight)
+        rec["_err_total"] = fp_cnt + fn_cnt
+        state_groups.append(rec)
+    state_groups.sort(key=lambda r: (-r["_err_total"], -r["n_orders"], r["segment"]))
+    for rec in state_groups:
+        rec.pop("_err_total", None)
+        rows.append(rec)
+
+    # 5. Dịch chuyển phân phối theo thời gian qua Train / Validation / Test (temporal_drift_split)
+    for split_name, frame, prob in [
+        ("train", data.train, pipe.predict_proba(data.train[cfg.FEATURES])[:, 1]),
+        ("validation", data.validation, pipe.predict_proba(data.validation[cfg.FEATURES])[:, 1]),
+        ("test", merged, merged["predicted_probability"].to_numpy(dtype=float)),
+    ]:
+        with_out = _attach_outcomes(frame, prob, locked_threshold)
+        if split_name == "train":
+            insight = "Tập Train: tỷ lệ trễ 6,67%, promised_days TB 24,69 ngày; tỷ lệ cảnh báo tại ngưỡng 0,1153 là 13,44%."
+        elif split_name == "validation":
+            insight = "Tập Validation: tỷ lệ trễ giảm còn 4,37%, promised_days TB 24,22 ngày; tỷ lệ cảnh báo 10,63% (nơi chốt ngưỡng)."
+        else:
+            insight = "Tập Test: promised_days TB rút mạnh từ 24,22 xuống 18,78 ngày (-22,5%) làm điểm xác suất tăng, kéo cảnh báo lên 23,19% dù trễ thực tế chỉ 4,33%."
+        rows.append(
+            _summarize_segment(
+                with_out, len(with_out), "temporal_drift_split", split_name, insight
+            )
+        )
+
+    ea_df = pd.DataFrame(rows, columns=ERROR_ANALYSIS_COLUMNS)
+
+    # Kiểm tra toàn vẹn số liệu giữa các lát cắt trên Test
+    for atype in ("outcome_profile", "by_promised_days_bin", "by_shipping_route", "by_customer_state"):
+        sub = ea_df.loc[ea_df["analysis_type"] == atype]
+        if (
+            int(sub["n_orders"].sum()) != n_test
+            or int(sub["TP"].sum()) != int((merged["outcome"] == "TP").sum())
+            or int(sub["FP"].sum()) != int((merged["outcome"] == "FP").sum())
+            or int(sub["FN"].sum()) != int((merged["outcome"] == "FN").sum())
+            or int(sub["TN"].sum()) != int((merged["outcome"] == "TN").sum())
+        ):
+            raise AssertionError(f"Tổng cộng lát cắt {atype} không khớp 14.265 đơn trên Test.")
+
+    return ea_df
+
+
+def _fmt_vi(val: float, decimals: int = 4) -> str:
+    """Định dạng số thập phân theo chuẩn dấu phẩy tiếng Việt."""
+    return f"{val:,.{decimals}f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def _fmt_int(val: int) -> str:
+    return f"{int(val):,}".replace(",", ".")
+
+
+def _xml_paragraph(text: str, style: str | None = None, bold: bool = False) -> str:
+    p_pr = f"<w:pPr><w:pStyle w:val=\"{escape(style)}\"/></w:pPr>" if style else "<w:pPr/>"
+    r_pr = "<w:rPr><w:b/></w:rPr>" if bold else ""
+    lines = text.split("\n")
+    runs = []
+    for idx, line in enumerate(lines):
+        if idx > 0:
+            runs.append("<w:r><w:br/></w:r>")
+        runs.append(f"<w:r>{r_pr}<w:t xml:space=\"preserve\">{escape(line)}</w:t></w:r>")
+    return f"<w:p>{p_pr}{''.join(runs)}</w:p>"
+
+
+def _xml_table(
+    headers: list[str],
+    rows: list[list[str]],
+    col_widths: list[int],
+    alignments: list[str] | None = None,
+    highlight_rows: set[int] | None = None,
+) -> str:
+    """Tạo bảng OpenXML kế thừa thiết kế bảng của Nhóm 5 (màu #28475E và style Column/Data)."""
+    if alignments is None:
+        alignments = ["left"] * len(headers)
+    if highlight_rows is None:
+        highlight_rows = set()
+
+    grid_cols = "".join(f"<w:gridCol w:w=\"{w}\"/>" for w in col_widths)
+    tbl_pr = (
+        "<w:tblPr>"
+        "<w:tblW w:type=\"auto\" w:w=\"0\"/>"
+        "<w:jc w:val=\"center\"/>"
+        "<w:tblLayout w:type=\"fixed\"/>"
+        "<w:tblLook w:firstColumn=\"1\" w:firstRow=\"1\" w:lastColumn=\"0\" "
+        "w:lastRow=\"0\" w:noHBand=\"0\" w:noVBand=\"1\" w:val=\"04A0\"/>"
+        "<w:tblBorders>"
+        "<w:top w:val=\"single\" w:sz=\"4\" w:color=\"D9D9D9\"/>"
+        "<w:bottom w:val=\"single\" w:sz=\"4\" w:color=\"D9D9D9\"/>"
+        "<w:left w:val=\"single\" w:sz=\"4\" w:color=\"D9D9D9\"/>"
+        "<w:right w:val=\"single\" w:sz=\"4\" w:color=\"D9D9D9\"/>"
+        "<w:insideH w:val=\"single\" w:sz=\"4\" w:color=\"D9D9D9\"/>"
+        "<w:insideV w:val=\"single\" w:sz=\"4\" w:color=\"D9D9D9\"/>"
+        "</w:tblBorders>"
+        "<w:tblCellMar>"
+        "<w:top w:w=\"64\" w:type=\"dxa\"/><w:bottom w:w=\"64\" w:type=\"dxa\"/>"
+        "<w:left w:w=\"85\" w:type=\"dxa\"/><w:right w:w=\"85\" w:type=\"dxa\"/>"
+        "</w:tblCellMar>"
+        "</w:tblPr>"
+    )
+
+    header_cells = []
+    for h_text, width, align in zip(headers, col_widths, alignments):
+        header_cells.append(
+            f"<w:tc><w:tcPr><w:tcW w:type=\"dxa\" w:w=\"{width}\"/>"
+            f"<w:vAlign w:val=\"center\"/><w:shd w:fill=\"28475E\"/></w:tcPr>"
+            f"<w:p><w:pPr><w:pStyle w:val=\"Column\"/><w:keepNext/><w:jc w:val=\"{align}\"/></w:pPr>"
+            f"<w:r><w:rPr><w:sz w:val=\"20\"/></w:rPr>"
+            f"<w:t xml:space=\"preserve\">{escape(str(h_text))}</w:t></w:r></w:p></w:tc>"
+        )
+    tr_header = f"<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>{''.join(header_cells)}</w:tr>"
+
+    body_trs = []
+    for r_idx, row in enumerate(rows):
+        if r_idx in highlight_rows:
+            fill = "E4F0F3"
+        elif r_idx % 2 == 1:
+            fill = "F1F5F7"
+        else:
+            fill = "FFFFFF"
+        cells = []
+        for val, width, align in zip(row, col_widths, alignments):
+            bold_tag = "<w:b/>" if r_idx in highlight_rows else ""
+            cells.append(
+                f"<w:tc><w:tcPr><w:tcW w:type=\"dxa\" w:w=\"{width}\"/>"
+                f"<w:vAlign w:val=\"center\"/><w:shd w:fill=\"{fill}\"/></w:tcPr>"
+                f"<w:p><w:pPr><w:pStyle w:val=\"Data\"/><w:keepNext w:val=\"0\"/><w:jc w:val=\"{align}\"/></w:pPr>"
+                f"<w:r><w:rPr>{bold_tag}<w:sz w:val=\"20\"/></w:rPr>"
+                f"<w:t xml:space=\"preserve\">{escape(str(val))}</w:t></w:r></w:p></w:tc>"
+            )
+        body_trs.append(f"<w:tr><w:trPr><w:cantSplit/></w:trPr>{''.join(cells)}</w:tr>")
+
+    return f"<w:tbl>{tbl_pr}<w:tblGrid>{grid_cols}</w:tblGrid>{tr_header}{''.join(body_trs)}</w:tbl>"
+
+
+def validate_docx_file(docx_path: Path, expected_tables: int) -> None:
+    """Kiểm định tính toàn vẹn gói OpenXML và XML của tệp báo cáo Word."""
+    with zipfile.ZipFile(docx_path, "r") as zf:
+        bad_entry = zf.testzip()
+        if bad_entry is not None:
+            raise zipfile.BadZipFile(f"Tệp ZIP trong {docx_path} bị lỗi tại {bad_entry}")
+        for xml_part in ("word/document.xml", "word/header1.xml", "word/footer1.xml", "docProps/core.xml"):
+            ET.fromstring(zf.read(xml_part))
+        doc_root = ET.fromstring(zf.read("word/document.xml"))
+        ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+        tables = doc_root.findall(".//w:body/w:tbl", ns)
+        paragraphs = doc_root.findall(".//w:body/w:p", ns)
+        if len(tables) != expected_tables or len(paragraphs) < 20:
+            raise AssertionError(
+                f"Cấu trúc báo cáo Word không đạt: {len(paragraphs)} đoạn văn, {len(tables)} bảng."
+            )
+
+
+def generate_report_tv3_docx(
+    report_path: Path,
+    template_path: Path,
+    best_config: dict,
+    tuning_df: pd.DataFrame,
+    final_metrics_df: pd.DataFrame,
+    confusion_df: pd.DataFrame,
+    fi_df: pd.DataFrame,
+    raw_perm_df: pd.DataFrame,
+    ea_df: pd.DataFrame,
+    author: str = "Thành viên 3 – Nhóm 5",
+    mssv: str = "",
+) -> Path:
+    """Sinh báo cáo Word `reports/report_tv3.docx` kế thừa style từ `report_tv2.docx`."""
+    if not template_path.is_file():
+        raise FileNotFoundError(f"Không tìm thấy tệp mẫu định dạng {template_path}")
+
+    with zipfile.ZipFile(template_path, "r") as tpl_zip:
+        tpl_entries = {name: tpl_zip.read(name) for name in tpl_zip.namelist()}
+
+    tpl_doc = tpl_entries["word/document.xml"].decode("utf-8")
+    body_start = tpl_doc.find("<w:body>")
+    sect_start = tpl_doc.find("<w:sectPr")
+    sect_end = tpl_doc.find("</w:sectPr>", sect_start) + len("</w:sectPr>")
+    doc_preamble = tpl_doc[: body_start + len("<w:body>")]
+    sect_pr_xml = tpl_doc[sect_start:sect_end]
+
+    locked_thr = float(best_config["threshold_optimization"]["locked_threshold"])
+    val_m = best_config["validation_metrics_at_locked_threshold"]
+    test_row = final_metrics_df.loc[final_metrics_df["is_final_test"]].iloc[0]
+    dummy_row = final_metrics_df.loc[
+        (final_metrics_df["split"] == "test") & (~final_metrics_df["is_final_test"])
+    ].iloc[0]
+
+    body = []
+    body.append(_xml_paragraph("Dự đoán giao hàng trễ trên Olist – Tối ưu và Đánh giá mô hình", style="Title"))
+    body.append(
+        _xml_paragraph(
+            f"Báo cáo tổng hợp giai đoạn Tuần 3 của Thành viên 3. Trên cơ sở bàn giao của Thành viên 1 và Thành viên 2, "
+            f"mô hình Logistic Regression (C=0,1; L2) đạt trạng thái Good Fit được chốt cùng ngưỡng cảnh báo "
+            f"{_fmt_vi(locked_thr, 4)} (tối ưu F1 trên Validation đạt {_fmt_vi(val_m['F1'], 4)}). "
+            f"Đánh giá một lần duy nhất trên 14.265 đơn Test cho Average Precision = {_fmt_vi(test_row['AP'], 4)} "
+            f"(gấp {_fmt_vi(test_row['AP'] / dummy_row['AP'], 2)} lần Dummy Baseline), ROC-AUC = {_fmt_vi(test_row['ROC_AUC'], 4)}, "
+            f"phát hiện 228/617 đơn giao trễ (Recall = {_fmt_vi(100 * test_row['Recall'], 2)}%, Precision = {_fmt_vi(100 * test_row['Precision'], 2)}%)."
+        )
+    )
+
+    # Mục 1
+    body.append(_xml_paragraph("1. Thông tin sinh viên và phạm vi phụ trách", style="Heading1"))
+    student_line = f"{author}" + (f" (MSSV: {mssv})" if mssv else "")
+    header_parts = [student_line]
+    if "nhóm 5" not in student_line.lower():
+        header_parts.append("Nhóm 5")
+    header_parts.append("Môn Máy học")
+    header_prefix = " · ".join(header_parts)
+    body.append(
+        _xml_paragraph(
+            f"{header_prefix} · Đề tài: Dự đoán khả năng giao hàng trễ của đơn hàng thương mại điện tử Olist. "
+            f"Phụ trách Tuần 3 (Optimization & Evaluation): kiểm tra tái lập Pipeline, tối ưu siêu tham số theo thời gian trên Train, "
+            f"phân tích Overfitting/Underfitting, chốt mô hình và ngưỡng trên Validation, đánh giá cuối cùng trên Test, "
+            f"giải thích mô hình, phân tích lỗi, lưu Pipeline và xây dựng chức năng dự đoán cùng Dashboard Power BI."
+        )
+    )
+
+    # Mục 2
+    body.append(_xml_paragraph("2. Kiểm tra tái lập Pipeline và bàn giao từ Thành viên 2", style="Heading1"))
+    body.append(
+        _xml_paragraph(
+            "Trước khi tối ưu, toàn bộ 6 điều kiện hợp đồng dữ liệu (input_checks, class_balance, 3 kỳ CV mở rộng, "
+            "cô lập tuyệt đối test.csv, đầu ra Preprocessor 46 cột an toàn với bang lạ/NaN và tính tất định atol=1e-12) "
+            "đều đạt PASS. Thứ hạng Average Precision của 6 mô hình do TV2 công bố được tái lập chính xác 100%: "
+            "Logistic Regression (0,1207) > HistGradientBoosting (0,1114) > Random Forest (0,0977) > KNN (0,0534) > Decision Tree (0,0494) > Dummy (0,0437)."
+        )
+    )
+
+    # Mục 3
+    body.append(_xml_paragraph("3. Tối ưu siêu tham số và phân tích Overfitting / Underfitting", style="Heading1"))
+    body.append(_xml_paragraph("3.1. Kết quả tối ưu theo CV thời gian trên Train (68 cấu hình × 3 kỳ)", style="Heading2"))
+    body.append(
+        _xml_paragraph(
+            "Toàn bộ 68 cấu hình thuộc 3 ứng viên hàng đầu (40 cấu hình GridSearchCV của Logistic Regression; "
+            "16 cấu hình RandomizedSearchCV của HistGradientBoosting; 12 cấu hình RandomizedSearchCV của Random Forest) "
+            "được đánh giá qua 3 kỳ CV mở rộng trên Train (204 lượt huấn luyện), giữ nguyên quy tắc mỗi kỳ chỉ học tiền xử lý "
+            "trên các đơn đã giao xong trước khi kỳ kiểm định bắt đầu."
+        )
+    )
+
+    best_rows = []
+    best_subset = tuning_df.loc[tuning_df["is_best_for_model"]].sort_values("overall_rank")
+    for r in best_subset.itertuples(index=False):
+        best_rows.append([
+            str(r.overall_rank),
+            str(r.model),
+            _fmt_vi(r.cv_AP_mean, 4),
+            _fmt_vi(r.tv2_default_cv_AP, 4),
+            f"+{_fmt_vi(r.cv_AP_gain_vs_tv2, 4)}",
+            _fmt_vi(r.train_AP_mean, 4),
+            _fmt_vi(r.val_AP, 4),
+            str(r.fit_status),
+        ])
+    body.append(
+        _xml_table(
+            ["Hạng CV", "Mô hình", "CV AP", "Mốc TV2", "Mức tăng", "Train AP", "Val AP", "Trạng thái"],
+            best_rows,
+            [860, 1940, 1040, 1040, 1100, 1080, 1080, 1220],
+            ["center", "left", "right", "right", "right", "right", "right", "center"],
+            highlight_rows={0},
+        )
+    )
+    body.append(_xml_paragraph("Nguồn: reports/metrics/tuning_results.csv (cấu hình hạng #1: Logistic Regression với C=0,1, lbfgs, L2, class_weight=null).", style="Small"))
+
+    body.append(_xml_paragraph("3.2. Phân tích Overfitting / Underfitting và chọn mô hình – ngưỡng", style="Heading2"))
+    counts_ct = pd.crosstab(tuning_df["model"], tuning_df["fit_status"])
+    fit_rows = []
+    for m_name in ("Logistic Regression", "HistGradientBoosting", "Random Forest"):
+        gf = int(counts_ct.loc[m_name].get("Good Fit", 0))
+        ov = int(counts_ct.loc[m_name].get("Overfitting", 0))
+        un = int(counts_ct.loc[m_name].get("Underfitting", 0))
+        fit_rows.append([m_name, str(gf), str(ov), str(un), str(gf + ov + un)])
+    fit_rows.append([
+        "Tổng cộng",
+        str(int((tuning_df["fit_status"] == "Good Fit").sum())),
+        str(int((tuning_df["fit_status"] == "Overfitting").sum())),
+        str(int((tuning_df["fit_status"] == "Underfitting").sum())),
+        str(len(tuning_df)),
+    ])
+    body.append(
+        _xml_table(
+            ["Họ mô hình", "Good Fit", "Overfitting", "Underfitting", "Tổng cấu hình"],
+            fit_rows,
+            [3360, 1400, 1500, 1500, 1600],
+            ["left", "right", "right", "right", "right"],
+            highlight_rows={3},
+        )
+    )
+    body.append(
+        _xml_paragraph(
+            "Logistic Regression duy trì tổng quát hóa ổn định (34/40 cấu hình Good Fit, 0 Overfitting, 6 Underfitting khi C <= 0,01). "
+            "Ngược lại, Random Forest (max_depth=16) đạt Train AP tới 0,6590–0,8938 nhưng tụt còn 0,1255–0,1290 trên CV (Overfitting nặng); "
+            "HistGradientBoosting với cây sâu cũng xuất hiện 8/16 cấu hình Overfitting. Do đó nhóm chốt Logistic Regression hạng #1 (C=0,1, L2) "
+            "và quét 12.236 mốc ngưỡng trên Validation để chọn ngưỡng tối ưu F1 = 0,115349 trước khi mở tập Test."
+        )
+    )
+
+    comp = best_config["validation_threshold_comparison"]
+    thr_rows = []
+    for label, name_vi in [
+        ("default_0.50", "Mô hình chốt @ 0,50 mặc định"),
+        ("tv2_baseline_lr_default", "TV2 Logistic Regression (balanced, 0,50)"),
+        ("reference_max_f2", "Tham chiếu max_F2 trên Validation"),
+        ("locked_max_f1", "Ngưỡng chốt chính thức (max_F1)"),
+    ]:
+        m = comp[label]
+        thr_rows.append([
+            name_vi,
+            _fmt_vi(m["threshold"], 4),
+            f"{_fmt_vi(100 * m['Precision'], 2)}%",
+            f"{_fmt_vi(100 * m['Recall'], 2)}%",
+            _fmt_vi(m["F1"], 4),
+            _fmt_int(m["TP"]),
+            _fmt_int(m["FP"]),
+            _fmt_int(m["alert_count"]),
+        ])
+    body.append(
+        _xml_table(
+            ["Cấu hình trên Validation", "Ngưỡng", "Precision", "Recall", "F1", "TP", "FP", "Cảnh báo"],
+            thr_rows,
+            [2760, 960, 1020, 940, 880, 840, 920, 1040],
+            ["left", "right", "right", "right", "right", "right", "right", "right"],
+            highlight_rows={3},
+        )
+    )
+    body.append(_xml_paragraph("So với cấu hình mặc định của TV2, F1 trên Validation tăng từ 0,1621 lên 0,2135 (+0,0514) và số cảnh báo sai giảm 70,0% (từ 3.684 xuống 1.105 đơn).", style="Small"))
+
+    # Mục 4
+    body.append(_xml_paragraph("4. Kết quả đánh giá cuối cùng trên tập Test (14.265 đơn)", style="Heading1"))
+    body.append(
+        _xml_paragraph(
+            "Pipeline chốt chỉ được huấn luyện trên tập Train (63.476 đơn), giữ nguyên siêu tham số và ngưỡng 0,115349 "
+            "khi mở tập Test một lần duy nhất (ranh giới thời gian kiểm định: đơn Validation cuối giao xong ngày 19/06/2018 02:44:33, "
+            "trước đơn Test đầu tiên xác nhận lúc 19/06/2018 04:17:07). Bảng dưới đối chiếu kết quả trên cả 3 tập và Dummy Baseline:"
+        )
+    )
+
+    fm_rows = []
+    for r in final_metrics_df.itertuples(index=False):
+        fm_rows.append([
+            str(r.split),
+            str(r.model),
+            _fmt_int(r.n_orders),
+            _fmt_vi(r.AP, 4),
+            _fmt_vi(r.ROC_AUC, 4),
+            f"{_fmt_vi(100 * r.Precision, 2)}%",
+            f"{_fmt_vi(100 * r.Recall, 2)}%",
+            _fmt_vi(r.F1, 4),
+            _fmt_int(r.alert_count),
+        ])
+    body.append(
+        _xml_table(
+            ["Tập", "Mô hình", "Số đơn", "AP", "ROC-AUC", "Precision", "Recall", "F1", "Cảnh báo"],
+            fm_rows,
+            [920, 1780, 920, 880, 960, 1020, 960, 880, 1040],
+            ["left", "left", "right", "right", "right", "right", "right", "right", "right"],
+            highlight_rows={2},
+        )
+    )
+
+    cm_rows = []
+    for r in confusion_df.itertuples(index=False):
+        cm_rows.append([
+            str(r.outcome),
+            str(r.actual_name),
+            str(r.predicted_name),
+            _fmt_int(r.count),
+            f"{_fmt_vi(r.percent_of_total, 2)}%",
+            f"{_fmt_vi(r.percent_of_actual, 2)}%",
+        ])
+    body.append(
+        _xml_table(
+            ["Nhóm", "Thực tế", "Dự đoán", "Số đơn", "Tỷ lệ tổng Test", "Tỷ lệ theo lớp thực tế"],
+            cm_rows,
+            [900, 1960, 1960, 1200, 1540, 1800],
+            ["center", "left", "left", "right", "right", "right"],
+            highlight_rows={3},
+        )
+    )
+    body.append(_xml_paragraph("Nguồn: reports/metrics/final_metrics.csv và confusion_matrix.csv. Kết quả Test vượt Dummy Baseline trên cả AP (gấp 1,88 lần), ROC-AUC (0,6687 vs 0,5000) và Precision Lift (1,59 lần).", style="Small"))
+
+    # Mục 5
+    body.append(_xml_paragraph("5. Giải thích mô hình và phân tích lỗi trên tập Test", style="Heading1"))
+    body.append(_xml_paragraph("5.1. Feature Importance (Trọng số chuẩn hóa & Permutation Importance)", style="Heading2"))
+    body.append(
+        _xml_paragraph(
+            "Do tất cả 19 biến số đã qua StandardScaler và biến customer_state được mã hóa one-hot, độ lớn tuyệt đối của hệ số β "
+            "phản ánh trực tiếp mức tác động vào log-odds giao trễ, kết hợp cùng Permutation Importance (mức sụt giảm AP khi hoán vị đặc trưng trên Validation và Test):"
+        )
+    )
+
+    fi_rows = []
+    for r in fi_df.head(10).itertuples(index=False):
+        fi_rows.append([
+            str(r.importance_rank),
+            str(r.encoded_feature),
+            str(r.feature_group),
+            _fmt_vi(r.coefficient, 4),
+            _fmt_vi(r.odds_ratio, 3),
+            str(r.direction),
+        ])
+    body.append(
+        _xml_table(
+            ["Hạng", "Đặc trưng (sau mã hóa)", "Nhóm", "Hệ số β", "Odds Ratio", "Chiều tác động"],
+            fi_rows,
+            [700, 2400, 1200, 1200, 1300, 2560],
+            ["center", "left", "center", "right", "right", "left"],
+        )
+    )
+
+    top_perm = raw_perm_df.head(5)
+    perm_text = "; ".join(
+        f"{r.source_feature} (ΔAP Val={_fmt_vi(r.perm_ap_drop_val, 4)}, Test={_fmt_vi(r.perm_ap_drop_test, 4)})"
+        for r in top_perm.itertuples(index=False)
+    )
+    body.append(
+        _xml_paragraph(
+            f"Theo Permutation Importance ở cấp 20 đặc trưng gốc, 5 yếu tố quyết định chất lượng xếp hạng rủi ro của mô hình gồm: {perm_text}. "
+            f"Đặc biệt, promised_days (β = -0,6246; Odds Ratio = 0,535) là biến số mạnh nhất (thời gian hứa giao càng dài thì xác suất trễ càng giảm), "
+            f"tiếp theo là vị trí bang khách hàng (AL, RJ, MA làm tăng rủi ro; PR, MG, SP, DF làm giảm rủi ro) và tỷ lệ giao nội bang same_state_ratio (β = -0,3081)."
+        )
+    )
+
+    body.append(_xml_paragraph("5.2. Phân tích lỗi dự đoán trên tập Test (3.080 FP và 389 FN)", style="Heading2"))
+    ea_rows = []
+    ea_sub = ea_df.loc[ea_df["analysis_type"].isin(["outcome_profile", "by_shipping_route"])]
+    for r in ea_sub.itertuples(index=False):
+        ea_rows.append([
+            str(r.segment),
+            _fmt_int(r.n_orders),
+            f"{_fmt_vi(r.share_pct, 1)}%",
+            _fmt_int(r.FP),
+            _fmt_int(r.FN),
+            _fmt_vi(r.mean_promised_days, 1),
+            _fmt_vi(r.mean_max_distance_km, 1),
+            _fmt_vi(100 * r.mean_same_state_ratio, 1) + "%",
+        ])
+    body.append(
+        _xml_table(
+            ["Phân khúc (Outcome / Tuyến)", "Số đơn", "Tỷ trọng", "FP", "FN", "SLA TB (ngày)", "Cự ly TB (km)", "Nội bang TB"],
+            ea_rows,
+            [2560, 960, 960, 880, 840, 1080, 1080, 1000],
+            ["left", "right", "right", "right", "right", "right", "right", "right"],
+            highlight_rows={1, 2},
+        )
+    )
+    body.append(
+        _xml_paragraph(
+            "Hai cơ chế sinh lỗi chính trên Test được xác định rõ: "
+            "(1) Lỗi False Positive (3.080 đơn): tập trung ở tuyến liên bang xa (cự ly TB 944,0 km, nội bang chỉ 7,5%). "
+            "Do chính sách hứa giao của Olist trên Test rút ngắn mạnh (promised_days TB giảm 22,5% từ 24,22 ngày ở Validation xuống 18,78 ngày ở Test), "
+            "mô hình tuyến tính tự động đẩy xác suất rủi ro lên vượt ngưỡng 0,1153, kéo tỷ lệ phát cảnh báo từ 10,63% lên 23,19% dù thực tế vận hành giai đoạn cuối vẫn giao kịp. "
+            "(2) Lỗi False Negative (389 đơn trễ bị bỏ sót): tập trung ở các đơn nội bang cự ly rất gần (tỷ lệ cùng bang TB 82,8%, trung vị khoảng cách 82,3 km) "
+            "có hạn giao rất gấp (trung vị promised_days chỉ 8,0 ngày); hệ số âm mạnh của same_state_ratio và các bang lớn như SP làm xác suất dự đoán bị kéo xuống dưới ngưỡng (TB chỉ 0,081). "
+            "Theo đúng kỷ luật khoa học, nhóm ghi nhận kết quả này và tuyệt đối không chỉnh lại siêu tham số hay ngưỡng dựa trên tập Test."
+        )
+    )
+
+    # Mục 6
+    body.append(_xml_paragraph("6. Nhận xét tổng hợp, hạn chế và hướng cải tiến", style="Heading1"))
+    body.append(
+        _xml_paragraph(
+            "Nhận xét chung: Quy trình Tuần 3 đã tái lập đầy đủ chuỗi xử lý từ TV1–TV2, cải thiện chất lượng xếp hạng trên CV và Validation "
+            "(AP Validation tăng từ 0,1207 lên 0,1250; F1 tăng từ 0,1621 lên 0,2135; cắt giảm 70,0% cảnh báo sai trên Validation) và chứng minh năng lực "
+            "phát hiện rủi ro vượt trội Baseline trên tập Test (Recall giữ vững 36,95%, AP gấp 1,88 lần ngẫu nhiên).\n"
+            "Bốn hạn chế chính của mô hình hiện tại gồm:\n"
+            "1. Dịch chuyển phân phối theo thời gian (Covariate/Concept Drift): chính sách rút ngắn promised_days và cải thiện tốc độ vận hành ở giai đoạn cuối (06–08/2018) làm giảm ROC-AUC từ 0,7689 xuống 0,6687 và nhân đôi tỷ lệ cảnh báo FP khi dùng ngưỡng tĩnh.\n"
+            "2. Giả định cộng tính tuyến tính của Logistic Regression: chưa nắm bắt được tương tác phi tuyến (ví dụ đơn nội bang nhưng SLA siêu ngắn <=10 ngày vẫn dễ trễ do chặng giao cuối hoặc quá tải nhà bán).\n"
+            "3. Giới hạn dữ liệu tại thời điểm xác nhận đơn (order_approved_at): thiếu thông tin năng lực xử lý đơn tồn đọng của từng người bán/đơn vị vận chuyển, đồng thời vẫn phụ thuộc 5 giả định khả dụng đặc trưng đã ghi nhận ở leakage_checks.csv.\n"
+            "4. Xác suất dự đoán chưa qua hiệu chỉnh hậu nghiệm (Probability Calibration) và chưa tách theo chi phí nghiệp vụ riêng của từng khu vực/bang.\n"
+            "Đề xuất phát triển tiếp: bổ sung đặc trưng tương tác (promised_days / max_distance_km, tỷ trọng tồn đọng đơn của seller), hiệu chỉnh xác suất (Isotonic/Platt trên Validation), và tái huấn luyện định kỳ theo cửa sổ trượt để thích nghi khi SLA sàn thương mại điện tử thay đổi."
+        )
+    )
+    body.append(
+        _xml_paragraph(
+            "Tổng hợp sản phẩm bàn giao Tuần 3 (Nhiệm vụ 01–11): scripts/model_tuning.py, scripts/evaluate.py, "
+            "scripts/model_interpretation.py, scripts/predict.py, tests/test_predict.py (13/13 kiểm thử đạt; toàn dự án 32/32 đạt), "
+            "models/best_model.joblib, reports/metrics/{tuning_results.csv, best_params.json, final_metrics.csv, confusion_matrix.csv, "
+            "predictions.csv, feature_importance.csv, error_analysis.csv}, reports/report_tv3.docx, reports/project_checklist.md, "
+            "README.md, requirements.txt và bộ tài nguyên dựng Power BI 2 trang trong dashboard/ "
+            "(POWERBI_BUILD_GUIDE.md, power_query_m.pq, dax_measures.dax, powerbi_theme.json phục vụ lưu dashboard/late_delivery_dashboard.pbix).",
+            style="Small",
+        )
+    )
+
+    new_doc_xml = f"{doc_preamble}{''.join(body)}{sect_pr_xml}</w:body></w:document>"
+
+    # Cập nhật header, footer và metadata core.xml
+    new_header_xml = (
+        "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>"
+        "<w:hdr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">"
+        "<w:p><w:pPr><w:pStyle w:val=\"Running\"/><w:tabs><w:tab w:pos=\"9360\" w:val=\"right\"/></w:tabs></w:pPr>"
+        "<w:r><w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">MÁY HỌC     /     NHÓM 5</w:t></w:r>"
+        "<w:r><w:tab/></w:r><w:r><w:t>Báo cáo thành viên 3</w:t></w:r></w:p></w:hdr>"
+    )
+    new_footer_xml = (
+        "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>"
+        "<w:ftr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">"
+        "<w:p><w:pPr><w:pStyle w:val=\"Running\"/><w:tabs><w:tab w:pos=\"9360\" w:val=\"right\"/></w:tabs></w:pPr>"
+        "<w:r><w:t>Olist, giai đoạn tối ưu và đánh giá mô hình</w:t></w:r>"
+        "<w:r><w:tab/></w:r><w:r><w:t xml:space=\"preserve\">Trang </w:t></w:r>"
+        "<w:fldSimple w:instr=\"PAGE\"/><w:r><w:t xml:space=\"preserve\"> / </w:t></w:r>"
+        "<w:fldSimple w:instr=\"NUMPAGES\"/></w:p></w:ftr>"
+    )
+    new_core_xml = (
+        "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>"
+        "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" "
+        "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\" "
+        "xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">"
+        "<dc:title>Dự đoán giao hàng trễ trên Olist – Báo cáo Thành viên 3</dc:title>"
+        "<dc:subject>Máy học, nhóm 5, báo cáo thành viên 3</dc:subject>"
+        f"<dc:creator>{escape(author)}</dc:creator>"
+        "<cp:revision>1</cp:revision>"
+        "</cp:coreProperties>"
+    )
+
+    tpl_entries["word/document.xml"] = new_doc_xml.encode("utf-8")
+    tpl_entries["word/header1.xml"] = new_header_xml.encode("utf-8")
+    tpl_entries["word/footer1.xml"] = new_footer_xml.encode("utf-8")
+    tpl_entries["docProps/core.xml"] = new_core_xml.encode("utf-8")
+
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(report_path, "w", compression=zipfile.ZIP_DEFLATED) as out_zip:
+        for name, payload in tpl_entries.items():
+            out_zip.writestr(name, payload)
+
+    validate_docx_file(report_path, expected_tables=7)
+    return report_path
+
+
+def run_interpretation(
+    metrics_dir: Path | None = None,
+    report_path: Path | None = None,
+    author: str = "Thành viên 3 – Nhóm 5",
+    mssv: str = "",
+) -> dict:
+    """Chạy toàn bộ Nhiệm vụ 07: Feature Importance, Error Analysis và xuất report_tv3.docx."""
+    print("=== NHIỆM VỤ 07 (TV3): GIẢI THÍCH MÔ HÌNH, PHÂN TÍCH LỖI & BÁO CÁO WORD ===")
+    print(
+        f"Môi trường hiện tại : Python {sys.version.split()[0]} | "
+        f"pandas {pd.__version__} | scikit-learn {sklearn.__version__}"
+    )
+
+    resolved_dir = Path(metrics_dir) if metrics_dir is not None else cfg.REPORTS / "metrics"
+    out_report = Path(report_path) if report_path is not None else cfg.REPORTS / "report_tv3.docx"
+
+    snapshots = snapshot_protected_files(resolved_dir)
+    data = prepare_data()
+    best_config = load_best_params(metrics_dir=resolved_dir)
+    pipe, locked_threshold = build_locked_pipeline(data=data, best_config=best_config)
+
+    test_df = pd.read_csv(cfg.PROCESSED / "test.csv")
+    tuning_df = pd.read_csv(resolved_dir / "tuning_results.csv")
+    final_metrics_df = pd.read_csv(resolved_dir / "final_metrics.csv")
+    confusion_df = pd.read_csv(resolved_dir / "confusion_matrix.csv")
+    predictions_df = pd.read_csv(resolved_dir / "predictions.csv")
+
+    print("\n[1/4] Tính Feature Importance (trọng số chuẩn hóa & Permutation Importance):")
+    fi_df, raw_perm_df = compute_feature_importance(data, test_df, pipe)
+    fi_path = resolved_dir / "feature_importance.csv"
+    fi_df.to_csv(fi_path, index=False)
+    print(f"  -> Đã lưu {len(fi_df)} đặc trưng mã hóa vào {fi_path}")
+    print("\nTop 10 đặc trưng sau mã hóa theo |coefficient|:")
+    print(
+        fi_df.head(10)[
+            ["importance_rank", "encoded_feature", "feature_group", "coefficient", "odds_ratio", "direction"]
+        ].round(4).to_string(index=False)
+    )
+    print("\nTop 8 đặc trưng gốc theo Permutation Importance (AP trên Validation & Test):")
+    print(raw_perm_df.head(8).drop(columns=["description"]).round(5).to_string(index=False))
+
+    print("\n[2/4] Phân tích lỗi đa chiều trên tập Test & dịch chuyển phân phối:")
+    ea_df = compute_error_analysis(data, test_df, predictions_df, pipe, locked_threshold)
+    ea_path = resolved_dir / "error_analysis.csv"
+    ea_df.to_csv(ea_path, index=False)
+    print(f"  -> Đã lưu {len(ea_df)} dòng phân tích lỗi vào {ea_path}")
+
+    show_cols = [
+        "analysis_type",
+        "segment",
+        "n_orders",
+        "TP",
+        "FP",
+        "FN",
+        "actual_late_rate_pct",
+        "predicted_alert_rate_pct",
+        "mean_promised_days",
+        "mean_max_distance_km",
+        "mean_same_state_ratio",
+    ]
+    print(
+        ea_df.loc[
+            ea_df["analysis_type"].isin(["outcome_profile", "by_shipping_route", "temporal_drift_split"]),
+            show_cols,
+        ].round(2).to_string(index=False)
+    )
+
+    print("\n[3/4] Tạo và kiểm định báo cáo Word reports/report_tv3.docx:")
+    generate_report_tv3_docx(
+        report_path=out_report,
+        template_path=cfg.REPORTS / "report_tv2.docx",
+        best_config=best_config,
+        tuning_df=tuning_df,
+        final_metrics_df=final_metrics_df,
+        confusion_df=confusion_df,
+        fi_df=fi_df,
+        raw_perm_df=raw_perm_df,
+        ea_df=ea_df,
+        author=author,
+        mssv=mssv,
+    )
+    print(f"  -> Đã xuất và kiểm định XML thành công: {out_report} ({out_report.stat().st_size:,} bytes)")
+
+    print("\n[4/4] Kiểm chứng bất biến (không tối ưu lại theo Test):")
+    verify_no_test_retuning(resolved_dir, snapshots)
+    print("  -> Toàn bộ 5 tệp chốt (best_params.json, tuning_results, final_metrics, confusion_matrix, predictions): PASS")
+
+    return {
+        "feature_importance": fi_df,
+        "raw_permutation": raw_perm_df,
+        "error_analysis": ea_df,
+        "report_path": out_report,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--metrics-dir",
+        type=Path,
+        default=None,
+        help="Thư mục chứa các tệp metrics và xuất CSV (mặc định reports/metrics).",
+    )
+    parser.add_argument(
+        "--report-path",
+        type=Path,
+        default=None,
+        help="Đường dẫn xuất báo cáo Word (mặc định reports/report_tv3.docx).",
+    )
+    parser.add_argument(
+        "--author",
+        type=str,
+        default="Thành viên 3 – Nhóm 5",
+        help="Tên tác giả hiển thị trong báo cáo Word.",
+    )
+    parser.add_argument(
+        "--mssv",
+        type=str,
+        default="",
+        help="Mã số sinh viên hiển thị trong báo cáo Word (nếu có).",
+    )
+    args = parser.parse_args()
+    run_interpretation(
+        metrics_dir=args.metrics_dir,
+        report_path=args.report_path,
+        author=args.author,
+        mssv=args.mssv,
+    )
+
+
+if __name__ == "__main__":
+    main()

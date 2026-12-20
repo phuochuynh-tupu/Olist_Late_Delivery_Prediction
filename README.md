@@ -177,8 +177,8 @@ Thực hiện kiểm thử tự động để đảm bảo dữ liệu có cấu
 Olist_Late_Delivery_Prediction/
 |
 |-- data/
-|   |-- raw/
-|   |-- interim/
+|   |-- raw/                         # 9 bảng CSV gốc từ Kaggle Olist
+|   |-- interim/                     # Dữ liệu làm sạch & bảng đặc trưng trung gian
 |   `-- processed/
 |       |-- ml_dataset.csv
 |       |-- train.csv
@@ -186,74 +186,139 @@ Olist_Late_Delivery_Prediction/
 |       |-- test.csv
 |       `-- data_dictionary.csv
 |
+|-- dashboard/
+|   |-- POWERBI_BUILD_GUIDE.md       # Hướng dẫn dựng Dashboard 2 trang (TV3)
+|   |-- power_query_m.pq             # 9 truy vấn Power Query M đọc trực tiếp CSV
+|   |-- dax_measures.dax             # Bộ Measure DAX cho 2 trang
+|   `-- powerbi_theme.json           # Theme màu & font chuẩn cho Power BI
+|
+|-- models/
+|   `-- best_model.joblib            # Pipeline đã huấn luyện & khóa (TV3)
+|
 |-- notebooks/
-|   |-- 01_data_understanding.ipynb
+|   |-- 01_data_understanding.ipynb  # TV1: Data Engineering & EDA
 |   |-- 02_data_quality.ipynb
 |   |-- 03_data_splitting.ipynb
 |   |-- 04_data_cleaning.ipynb
 |   |-- 05_feature_engineering.ipynb
-|   `-- 06_eda.ipynb
+|   |-- 06_eda.ipynb
+|   |-- 07_preprocessing.ipynb       # TV2: Preprocessing & Modeling
+|   |-- 08_baseline.ipynb
+|   |-- 09_logistic_regression.ipynb
+|   |-- 10_knn.ipynb
+|   |-- 11_tree_models.ipynb
+|   `-- 12_model_comparison.ipynb
 |
 |-- scripts/
-|   |-- data_loader.py
+|   |-- data_loader.py               # TV1: Xử lý dữ liệu & kiểm tra Leakage
 |   |-- data_quality.py
 |   |-- data_splitting.py
 |   |-- data_cleaning.py
 |   |-- feature_engineering.py
 |   |-- build_dataset.py
 |   |-- data_dictionary.py
-|   `-- leakage_checks.py
+|   |-- leakage_checks.py
+|   |-- config.py                    # TV2: Tiền xử lý & huấn luyện cơ sở
+|   |-- preprocessing.py
+|   |-- baseline.py
+|   |-- train.py
+|   |-- model_comparison.py
+|   |-- tv2_modeling.py
+|   |-- model_tuning.py              # TV3: Tối ưu, đánh giá, giải thích & dự đoán
+|   |-- evaluate.py
+|   |-- model_interpretation.py
+|   `-- predict.py
 |
 |-- reports/
-|   |-- data_quality/
-|   |-- eda/
-|   `-- figures/
+|   |-- data_quality/                # Báo cáo chất lượng & Data Leakage (TV1)
+|   |-- eda/                         # Bảng tổng hợp EDA trên Train (TV1)
+|   |-- figures/                     # Biểu đồ EDA (TV1)
+|   |-- modeling/                    # Biểu đồ & bảng gốc notebook 12 (TV2)
+|   |-- metrics/                     # Toàn bộ chỉ số chuẩn hóa (TV2 + TV3)
+|   |   |-- input_checks.csv
+|   |   |-- class_balance.csv
+|   |   |-- baseline_metrics.csv
+|   |   |-- model_comparison.csv
+|   |   |-- folds.csv
+|   |   |-- temporal_cv.csv
+|   |   |-- tuning_results.csv
+|   |   |-- best_params.json
+|   |   |-- final_metrics.csv
+|   |   |-- confusion_matrix.csv
+|   |   |-- predictions.csv
+|   |   |-- feature_importance.csv
+|   |   `-- error_analysis.csv
+|   |-- report_tv2.docx              # Báo cáo Giai đoạn 2 (TV2)
+|   |-- report_tv3.docx              # Báo cáo Giai đoạn 3 (TV3)
+|   `-- project_checklist.md         # Checklist & nhật ký kiểm chứng dự án (TV3)
 |
 |-- tests/
-|   `-- test_data.py
+|   |-- test_data.py                 # 10 kiểm thử dữ liệu (TV1)
+|   |-- test_tv2.py                  # 9 kiểm thử pipeline & baseline (TV2)
+|   `-- test_predict.py              # 13 kiểm thử dự đoán & CLI (TV3)
 |
+|-- bao_cao_thanh_vien_1.md
+|-- bao_cao_thanh_vien_2.md
 |-- .gitignore
 |-- requirements.txt
 `-- README.md
 ```
 
+> Ghi chú: tệp nhị phân `dashboard/late_delivery_dashboard.pbix` được tạo và lưu trực tiếp bằng Microsoft Power BI Desktop từ bộ tài nguyên sẵn có trong `dashboard/`.
+
 ### Ý nghĩa các thư mục
 
 | Thư mục | Chức năng |
 |---|---|
-| `data/raw/` | Lưu dữ liệu gốc |
+| `dashboard/` | Chứa theme, Power Query M, DAX measures và hướng dẫn dựng Dashboard Power BI 2 trang |
+| `data/raw/` | Lưu dữ liệu gốc (9 bảng CSV Olist) |
 | `data/interim/` | Lưu dữ liệu đã làm sạch và các bảng đặc trưng trung gian |
-| `data/processed/` | Lưu bộ dữ liệu hoàn chỉnh phục vụ mô hình |
-| `notebooks/` | Trình bày quá trình phân tích và xử lý theo từng bước |
-| `scripts/` | Chứa mã nguồn Python có thể chạy trực tiếp |
+| `data/processed/` | Lưu bộ dữ liệu hoàn chỉnh (`train`, `validation`, `test`, `ml_dataset`, `data_dictionary`) |
+| `models/` | Lưu đối tượng `sklearn.pipeline.Pipeline` đã huấn luyện và khóa (`best_model.joblib`) |
+| `notebooks/` | Trình bày quá trình phân tích dữ liệu (01–06) và huấn luyện mô hình (07–12) |
+| `scripts/` | Chứa mã nguồn Python có thể chạy trực tiếp cho cả 3 giai đoạn |
 | `reports/data_quality/` | Lưu báo cáo kiểm tra chất lượng và Data Leakage |
-| `reports/eda/` | Lưu các kết quả phân tích dữ liệu |
-| `reports/figures/` | Lưu các biểu đồ trực quan hóa |
-| `tests/` | Chứa mã nguồn kiểm thử dữ liệu |
+| `reports/eda/` | Lưu các kết quả phân tích khám phá dữ liệu trên tập Train |
+| `reports/figures/` | Lưu các biểu đồ trực quan hóa EDA |
+| `reports/modeling/` | Lưu biểu đồ và 3 bảng gốc từ notebook 12 của Thành viên 2 |
+| `reports/metrics/` | Lưu toàn bộ bảng chỉ số kiểm định, tối ưu, đánh giá Test, giải thích mô hình và ngưỡng chốt |
+| `tests/` | Chứa 32 bài kiểm thử tự động (`unittest`) cho dữ liệu, pipeline và dự đoán |
 
-Notebooks được sử dụng để theo dõi, trình bày và phân tích từng công đoạn. Scripts được sử dụng để tự động chạy lại quy trình xử lý mà không cần mở từng notebook.
+Notebooks được sử dụng để theo dõi, trình bày và phân tích từng công đoạn. Scripts được sử dụng để tự động chạy lại quy trình xử lý, huấn luyện, tối ưu và dự đoán mà không cần mở từng notebook.
 
 ## 5. Chức năng của các file Python
 
-| File | Chức năng |
-|---|---|
-| `data_loader.py` | Đọc và kiểm tra khả năng tải dữ liệu gốc |
-| `data_quality.py` | Kiểm tra chất lượng dữ liệu và xuất báo cáo |
-| `data_splitting.py` | Tạo biến mục tiêu, đặc trưng thời gian và chia tập dữ liệu |
-| `data_cleaning.py` | Làm sạch các bảng dữ liệu |
-| `feature_engineering.py` | Xây dựng đặc trưng sản phẩm, địa lý và thanh toán |
-| `build_dataset.py` | Kết hợp đặc trưng và xuất bộ dữ liệu hoàn chỉnh |
-| `data_dictionary.py` | Tạo từ điển mô tả các cột dữ liệu |
-| `leakage_checks.py` | Kiểm tra và ghi nhận các vấn đề liên quan đến Data Leakage |
-| `test_data.py` | Kiểm thử tính hợp lệ và nhất quán của dữ liệu |
+| File | Giai đoạn | Chức năng |
+|---|---|---|
+| `scripts/data_loader.py` | TV1 | Đọc và kiểm tra khả năng tải dữ liệu gốc |
+| `scripts/data_quality.py` | TV1 | Kiểm tra chất lượng dữ liệu và xuất báo cáo |
+| `scripts/data_splitting.py` | TV1 | Tạo biến mục tiêu, đặc trưng thời gian và chia tập dữ liệu |
+| `scripts/data_cleaning.py` | TV1 | Làm sạch các bảng dữ liệu |
+| `scripts/feature_engineering.py` | TV1 | Xây dựng đặc trưng sản phẩm, địa lý và thanh toán |
+| `scripts/build_dataset.py` | TV1 | Kết hợp đặc trưng và xuất bộ dữ liệu hoàn chỉnh |
+| `scripts/data_dictionary.py` | TV1 | Tạo từ điển mô tả các cột dữ liệu |
+| `scripts/leakage_checks.py` | TV1 | Kiểm tra và ghi nhận các vấn đề liên quan đến Data Leakage |
+| `tests/test_data.py` | TV1 | Kiểm thử tính hợp lệ và nhất quán của dữ liệu (10 test) |
+| `scripts/config.py` | TV2 | Khai báo đường dẫn, 20 đặc trưng, nhãn, số kỳ CV và seed |
+| `scripts/preprocessing.py` | TV2 | Kiểm tra dữ liệu, tạo Pipeline mới, cân bằng lớp và chia kỳ CV thời gian |
+| `scripts/baseline.py` | TV2 | Đánh giá mô hình cơ sở `DummyClassifier` |
+| `scripts/train.py` | TV2 | Huấn luyện 6 mô hình trên Train CV/Validation và xuất biểu đồ |
+| `scripts/model_comparison.py` | TV2 | Tính chỉ số, đối chiếu ma trận nhầm lẫn và tổng hợp bảng so sánh |
+| `scripts/tv2_modeling.py` | TV2 | Bí danh chạy lại quy trình huấn luyện của Thành viên 2 |
+| `tests/test_tv2.py` | TV2 | Kiểm thử hợp đồng dữ liệu, Pipeline và baseline (9 test) |
+| `scripts/model_tuning.py` | TV3 | Kiểm tra tái lập TV2, tối ưu siêu tham số (CV thời gian), phân tích Overfitting/Underfitting, chốt mô hình/ngưỡng (`best_params.json`) và lưu `models/best_model.joblib` |
+| `scripts/evaluate.py` | TV3 | Đánh giá cuối cùng trên Test một lần duy nhất; xuất `final_metrics.csv`, `confusion_matrix.csv`, `predictions.csv` |
+| `scripts/model_interpretation.py` | TV3 | Giải thích Feature Importance (Odds Ratio, Permutation Importance), phân tích lỗi theo phân khúc và xuất `reports/report_tv3.docx` |
+| `scripts/predict.py` | TV3 | Nạp Pipeline + ngưỡng chốt (kiểm tra SHA-256), chuẩn hóa 20 đặc trưng và dự đoán dữ liệu mới qua API/CLI |
+| `tests/test_predict.py` | TV3 | Kiểm thử toàn diện chức năng nạp mô hình, dự đoán, biên ngưỡng và CLI (13 test) |
 
 ## 6. Hướng dẫn cài đặt và chạy dự án
 
 ### 6.1. Yêu cầu môi trường
 
-- Python 3.12.
+- Python 3.12 hoặc 3.13 (đã kiểm chứng trên Python 3.12.7 cho TV1/TV2 và Python 3.13.17 cho TV3).
 - Visual Studio Code hoặc Jupyter Notebook.
-- Các thư viện được khai báo trong `requirements.txt`.
+- Các thư viện được khai báo trong `requirements.txt` (giữ cố định `scikit-learn==1.9.1` và `joblib==1.6.0` để nạp đúng `models/best_model.joblib`).
 
 ### 6.2. Chuẩn bị dữ liệu
 
@@ -314,6 +379,41 @@ Sau khi chạy thành công các script:
 5. Lưu notebook.
 
 Các báo cáo và biểu đồ EDA sẽ được tự động tạo lại.
+
+### 6.6. Chạy quy trình Huấn luyện, Tối ưu, Đánh giá & Dự đoán (Giai đoạn 2–3)
+
+Chạy lần lượt các lệnh PowerShell sau từ thư mục gốc của dự án (không ghi đè các tệp gốc đã công bố của TV1/TV2):
+
+```powershell
+# 1. Đối chiếu bảng kết quả TV2 (không huấn luyện lại)
+python scripts/model_comparison.py
+
+# 2. Kiểm tra tái lập Pipeline & bảng so sánh TV2 trong bộ nhớ (bỏ qua KNN cho nhanh)
+python scripts/model_tuning.py --mode check --skip-knn
+
+# 3. Lưu lại Pipeline đã khóa (models/best_model.joblib) và kiểm định tái nạp
+#    (dùng --mode all nếu muốn chạy lại toàn bộ 204 lượt fit CV từ đầu)
+python scripts/model_tuning.py --mode save
+
+# 4. Đánh giá cuối cùng trên tập Test (dùng --no-export để chỉ kiểm tra trong bộ nhớ)
+python scripts/evaluate.py --no-export
+
+# 5. Giải thích Feature Importance, phân tích lỗi & xuất báo cáo Word (TV3)
+python scripts/model_interpretation.py
+
+# 6. Dự đoán dữ liệu mới theo ngưỡng chốt 0.115349
+python scripts/predict.py --demo
+python scripts/predict.py --input duong_dan_don_moi.csv --output ket_qua_du_doan.csv
+python scripts/predict.py --json duong_dan_don_moi.json
+```
+
+### 6.7. Chạy toàn bộ kiểm thử tự động (32/32)
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+Lệnh trên chạy đồng thời `test_data.py` (10 test TV1), `test_tv2.py` (9 test TV2) và `test_predict.py` (13 test TV3).
 
 ## 7. Kết quả xử lý dữ liệu
 
@@ -471,25 +571,30 @@ Báo cáo tổng hợp của nhóm được thực hiện sau khi hoàn thành t
 - [x] Hoàn thiện mã nguồn Python.
 - [x] Kiểm thử dữ liệu.
 
-### Giai đoạn 2: Preprocessing & Model Training
+### Giai đoạn 2: Preprocessing & Model Training — Hoàn thành
 
-- [ ] Tiền xử lý dữ liệu.
-- [ ] Xây dựng Pipeline.
-- [ ] Xây dựng mô hình cơ sở.
-- [ ] Huấn luyện và so sánh các mô hình.
+- [x] Tiền xử lý dữ liệu.
+- [x] Xây dựng Pipeline.
+- [x] Xây dựng mô hình cơ sở.
+- [x] Huấn luyện và so sánh các mô hình.
 
-### Giai đoạn 3: Model Optimization & Evaluation
+### Giai đoạn 3: Model Optimization & Evaluation — Hoàn thành 10/11 nhiệm vụ
 
-- [ ] Tối ưu tham số.
-- [ ] Đánh giá mô hình cuối cùng.
-- [ ] Phân tích và giải thích kết quả.
-- [ ] Xây dựng chức năng dự đoán.
-- [ ] Xây dựng Dashboard Power BI.
+- [x] Kiểm tra tái lập Pipeline TV2 & thiết lập tìm kiếm siêu tham số.
+- [x] Tối ưu siêu tham số bằng CV mở rộng theo thời gian trên Train.
+- [x] Phân tích Overfitting / Underfitting qua Train, CV và Validation.
+- [x] Chọn mô hình, tối ưu ngưỡng trên Validation và cố định Pipeline trước khi mở Test.
+- [x] Đánh giá cuối cùng trên Test và xuất các chỉ số, Confusion Matrix, dự đoán Test.
+- [x] Giải thích Feature Importance, phân tích lỗi và xuất `reports/report_tv3.docx`.
+- [x] Lưu Pipeline đã huấn luyện (`models/best_model.joblib`) và thông tin ngưỡng (`reports/metrics/best_params.json`).
+- [x] Xây dựng chức năng dự đoán dữ liệu mới (`scripts/predict.py`) và kiểm thử (`tests/test_predict.py`).
+- [x] Hoàn thiện `README.md`, `requirements.txt` và kiểm tra khả năng chạy lại (`reports/project_checklist.md`).
+- [ ] Xây dựng Dashboard Power BI tối đa 2 trang (Nhiệm vụ 11 — đã chuẩn bị bộ tài nguyên Power Query M, DAX, Theme và hướng dẫn trong `dashboard/`, chờ lưu tệp `.pbix` bằng Power BI Desktop).
 
 ### Giai đoạn 4: Báo cáo tổng hợp
 
-- [ ] Tổng hợp kết quả của các thành viên.
-- [ ] Hoàn thiện báo cáo Word.
+- [ ] Tổng hợp kết quả của các thành viên (`reports/final_report.docx` — TV1).
+- [ ] Hoàn thiện slide thuyết trình (`presentation/final_presentation.pptx` — TV2).
 
 ## 12. Tổng kết
 
@@ -613,3 +718,107 @@ Thư mục [modeling](reports/modeling/) giữ các biểu đồ và ba bảng g
 Cấu hình đề xuất là `LogisticRegression(class_weight="balanced", max_iter=1000)` kết hợp với Pipeline ở mục 13.2. Điểm dự đoán dùng để xếp hạng rủi ro và chưa được hiệu chỉnh thành xác suất giao trễ.
 
 Thành viên 3 có thể tiếp tục tối ưu siêu tham số trên Train bằng các kỳ kiểm định theo thời gian, sau đó chọn ngưỡng trên Validation theo số đơn có thể kiểm tra mỗi ngày. Sau khi cố định cấu hình và ngưỡng, nhóm sẽ đánh giá trên Test, phân tích các trường hợp dự đoán sai và tổng hợp kết quả cho Dashboard Power BI.
+
+---
+
+## 14. Giai đoạn 3 – Tối ưu hóa, đánh giá cuối cùng và dự đoán dữ liệu mới
+
+**Thành viên 3 · Nhóm 5**
+
+Giai đoạn 3 hoàn thiện quy trình tối ưu siêu tham số bằng kiểm định chéo mở rộng theo thời gian trên tập `Train`, chẩn đoán Overfitting/Underfitting, chọn mô hình và tối ưu ngưỡng trên `Validation`, cố định toàn bộ Pipeline trước khi mở `Test` một lần duy nhất, giải thích mô hình, phân tích lỗi, lưu hiện vật mô hình và xây dựng công cụ dự đoán dữ liệu mới có kiểm thử tự động.
+
+[Báo cáo Word TV3](reports/report_tv3.docx) · [Checklist dự án](reports/project_checklist.md) · [Pipeline đã lưu](models/best_model.joblib) · [Cấu hình & ngưỡng chốt](reports/metrics/best_params.json) · [Kết quả cuối cùng](reports/metrics/final_metrics.csv) · [Mã dự đoán](scripts/predict.py)
+
+### 14.1. Tối ưu siêu tham số & Phân tích Overfitting/Underfitting
+
+Quá trình tối ưu thực hiện trên 3 kỳ kiểm định chéo mở rộng theo thời gian của `Train` (`63.476` đơn, không dùng `Validation` và `Test`), tổng cộng **68 cấu hình × 3 kỳ = 204 lượt fit**:
+
+| Họ mô hình | Phương pháp | Số cấu hình | Số lượt fit | `cv_AP_mean` tốt nhất | Cải thiện so với TV2 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Logistic Regression | `GridSearchCV` | 40 | 120 | 0,1384 | +0,0023 |
+| HistGradientBoosting | `RandomizedSearchCV` | 16 | 48 | 0,1275 | +0,0048 |
+| Random Forest | `RandomizedSearchCV` | 12 | 36 | 0,1290 | +0,0157 |
+
+Toàn bộ 68 cấu hình được đối chiếu thêm giữa điểm `Train` (`CV` và `Full Train`), `CV` và `Validation` trong [tuning_results.csv](reports/metrics/tuning_results.csv) (`68 × 36`), phân thành **47 Good Fit**, **12 Overfitting** và **9 Underfitting**. Các cấu hình cây sâu/boosting mạnh đều thể hiện Overfitting rõ trên `Train` so với `Validation`, trong khi `Logistic Regression` giữ được khoảng cách tổng quát hóa nhỏ và ổn định.
+
+### 14.2. Chốt mô hình & Tối ưu ngưỡng trên Validation
+
+- **Mô hình đã chọn & khóa:** `Logistic Regression` (hạng CV `#1`, `Good Fit`) với `pipeline_params = {"model__C": 0.1, "model__class_weight": null, "model__l1_ratio": 0.0, "model__solver": "lbfgs"}`, `max_iter=2000`, `random_state=42`.
+- **Ngưỡng dự đoán cố định (`max_f1` trên `Validation`):** **`0,115349`** (`0.1153491273982223`, quét 12.236 mốc ngưỡng).
+- **Hiệu năng trên `Validation` (`12.237` đơn, `535` đơn trễ = `4,37%`):** `AP = 0,1250`, `ROC-AUC = 0,7689`, `Accuracy = 88,20%`, `Precision = 15,07%`, `Recall = 36,64%`, `F1 = 0,2135`, `F2 = 0,2848` (`TP=196`, `FP=1.105`, `FN=339`, `TN=10.597`, `1.301` cảnh báo — giảm **70,0%** cảnh báo sai so với mốc mặc định `3.684` FP của TV2).
+- **Nguyên tắc cô lập:** Toàn bộ Pipeline và ngưỡng được cố định trong [best_params.json](reports/metrics/best_params.json) với `locked_pipeline_spec.test_set_touched = false` trước khi mở tập `Test`.
+
+### 14.3. Đánh giá cuối cùng trên tập Test
+
+Tập `Test` (`14.265` đơn từ `2018-06-19 04:17:07`, `617` đơn trễ = `4,33%`) được mở một lần duy nhất để đánh giá mô hình và ngưỡng đã khóa. Số liệu trích từ [final_metrics.csv](reports/metrics/final_metrics.csv):
+
+| Tập dữ liệu | Mô hình | Số đơn | Tỷ lệ trễ | Ngưỡng | AP | ROC-AUC | Accuracy | Precision | Recall | F1 | F2 | Cảnh báo |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Train | Logistic Regression | 63.476 | 6,67% | 0,1153 | 0,1430 | 0,6848 | 84,17% | 15,92% | 32,08% | 0,2128 | 0,2667 | 8.531 |
+| Validation | Logistic Regression | 12.237 | 4,37% | 0,1153 | 0,1250 | 0,7689 | 88,20% | 15,07% | 36,64% | 0,2135 | 0,2848 | 1.301 |
+| **Test (cuối)** | **Logistic Regression** | **14.265** | **4,33%** | **0,1153** | **0,0812** | **0,6687** | **75,68%** | **6,89%** | **36,95%** | **0,1162** | **0,1974** | **3.308** |
+| Test (baseline) | Dummy (Baseline) | 14.265 | 4,33% | 0,5000 | 0,0433 | 0,5000 | 95,67% | 0,00% | 0,00% | 0,0000 | 0,0000 | 0 |
+
+Trên tập `Test`, mô hình đạt `AP = 0,0812` (**gấp 1,88×** Dummy `0,0433`), `Precision = 6,89%` (**Lift 1,59×** so với tỷ lệ nền `4,33%`) và giữ nguyên độ nhạy `Recall = 36,95%` tương đương `Validation`. Ma trận nhầm lẫn chi tiết trên `Test` ([confusion_matrix.csv](reports/metrics/confusion_matrix.csv)): `TN = 10.568` (`74,08%`), `FP = 3.080` (`21,59%`), `FN = 389` (`2,73%`), `TP = 228` (`1,60%`).
+
+### 14.4. Giải thích Feature Importance, Phân tích lỗi & Hạn chế
+
+- **Đặc trưng quan trọng nhất** ([feature_importance.csv](reports/metrics/feature_importance.csv), 46 biến sau mã hóa):
+  - Theo độ lớn hệ số chuẩn hóa: `customer_state_AL` (`+0,9092`, OR `2,48`), `customer_state_PR` (`-0,6563`), `customer_state_MG` (`-0,6454`), `promised_days` (`-0,6246`, OR `0,54`), `customer_state_SP` (`-0,5476`), `customer_state_DF` (`-0,5187`), `customer_state_RJ` (`+0,4230`, OR `1,53`), `customer_state_MA` (`+0,4020`, OR `1,49`) và `same_state_ratio` (`-0,3081`).
+  - Theo Permutation Importance: `promised_days` gây sụt giảm AP mạnh nhất trên cả `Validation` (`-0,0575`) lẫn `Test` (`-0,0406`).
+- **Phân tích lỗi & dịch chuyển phân phối theo thời gian** ([error_analysis.csv](reports/metrics/error_analysis.csv), 42 phân khúc):
+  - `promised_days` trung bình rút ngắn **-22,5%** từ `24,22` ngày (`Validation`) xuống `18,78` ngày (`Test`), trong khi tỷ lệ giao trễ thực tế giữ ở `4,33%`. Do đó điểm xác suất trung bình tăng từ `0,0626` lên `0,0906`, đẩy tỷ lệ cảnh báo từ `10,63%` lên `23,19%`.
+  - **False Positive (`3.080` đơn):** tập trung ở các tuyến liên bang xa `>= 500 km` (`2.034/3.080 = 66,0%` tổng số FP) có hạn giao bị rút ngắn nhưng thực tế vẫn giao kịp.
+  - **False Negative (`389` đơn):** tập trung ở đơn nội bang gần (`322/389 = 82,8%` tổng số FN, trung vị `promised_days = 8` ngày), do hệ số nội bang làm giảm điểm rủi ro trước các biến cố giao hàng chặng cuối.
+- **Hạn chế:** mô hình tuyến tính chưa nắm bắt tương tác phi tuyến, không có dữ liệu vận hành theo thời gian thực (quá tải hãng vận chuyển, thời tiết, thời gian lấy hàng), chỉ xét đơn đã giao thành công và không tối ưu lại theo `Test`. Chi tiết đầy đủ được trình bày trong [report_tv3.docx](reports/report_tv3.docx).
+
+### 14.5. Lưu hiện vật & Sử dụng chức năng dự đoán dữ liệu mới
+
+- **Pipeline đã lưu:** [best_model.joblib](models/best_model.joblib) (`sklearn.pipeline.Pipeline` gồm `['prep', 'model']`, `2.963` bytes, nén `joblib` mức `3`, `SHA-256: ff2f98b2bdc59179ab66fd12c7b2121f3121c9abc6854be4f1fb024bac385ec3`).
+- **Siêu dữ liệu & ngưỡng:** [best_params.json](reports/metrics/best_params.json) chứa khóa `saved_model_artifact` lưu đường dẫn tương đối, SHA-256, danh sách 20 đặc trưng, ngưỡng chốt `0.1153491273982223` và phiên bản môi trường.
+- **Dự đoán qua CLI (`scripts/predict.py`):**
+
+```powershell
+# Chạy minh họa trên 3 đơn giả lập (không ghi tệp)
+python scripts/predict.py --demo
+
+# Dự đoán theo lô từ tệp CSV mới (chỉ cần 20 đặc trưng, tùy chọn order_id/customer_id)
+python scripts/predict.py --input new_orders.csv --output predictions_new.csv
+
+# Dự đoán từ chuỗi JSON hoặc tệp JSON
+python scripts/predict.py --json single_order.json
+```
+
+- **Dự đoán qua Python API:**
+
+```python
+from scripts.predict import load_predictor, predict_one, predict_dataframe
+
+predictor = load_predictor()  # tự động kiểm tra toàn vẹn SHA-256
+# result = predict_one(order_dict, predictor=predictor)
+# result_df = predict_dataframe(new_orders_df, predictor=predictor)
+```
+
+### 14.6. Tổng hợp tệp đầu ra Giai đoạn 3
+
+| Tệp | Nội dung |
+| --- | --- |
+| [scripts/model_tuning.py](scripts/model_tuning.py) | Kiểm tra tái lập TV2, tối ưu CV, phân tích fit, chốt & lưu Pipeline |
+| [scripts/evaluate.py](scripts/evaluate.py) | Đánh giá cuối cùng trên Test và kiểm định chéo 3 CSV kết quả |
+| [scripts/model_interpretation.py](scripts/model_interpretation.py) | Feature Importance, phân tích lỗi và xuất báo cáo Word TV3 |
+| [scripts/predict.py](scripts/predict.py) | Chức năng dự đoán dữ liệu mới theo ngưỡng chốt (API & CLI) |
+| [tests/test_predict.py](tests/test_predict.py) | 13 kiểm thử tự động cho toàn bộ chức năng dự đoán |
+| [models/best_model.joblib](models/best_model.joblib) | Pipeline đã huấn luyện & khóa (`2.963` bytes) |
+| [reports/metrics/tuning_results.csv](reports/metrics/tuning_results.csv) | Kết quả 68 cấu hình × 36 cột (CV, Full Train, Val, Fit status) |
+| [reports/metrics/best_params.json](reports/metrics/best_params.json) | Siêu tham số, ngưỡng chốt và siêu dữ liệu `saved_model_artifact` |
+| [reports/metrics/final_metrics.csv](reports/metrics/final_metrics.csv) | Chỉ số tổng hợp Train, Validation, Test và Dummy Test (`4 × 22`) |
+| [reports/metrics/confusion_matrix.csv](reports/metrics/confusion_matrix.csv) | Ma trận nhầm lẫn chi tiết trên Test (`4 × 11`) |
+| [reports/metrics/predictions.csv](reports/metrics/predictions.csv) | Kết quả dự đoán và xếp hạng rủi ro `14.265` đơn Test (`14.265 × 10`) |
+| [reports/metrics/feature_importance.csv](reports/metrics/feature_importance.csv) | Hệ số, Odds Ratio và Permutation Importance (`46 × 14`) |
+| [reports/metrics/error_analysis.csv](reports/metrics/error_analysis.csv) | Phân tích lỗi theo 5 chiều và dịch chuyển phân phối (`42 × 20`) |
+| [reports/report_tv3.docx](reports/report_tv3.docx) | Báo cáo Word tổng hợp Giai đoạn 3 của Thành viên 3 |
+| [reports/project_checklist.md](reports/project_checklist.md) | Checklist 33 hạng mục và nhật ký kiểm chứng chạy lại toàn dự án |
+| [dashboard/POWERBI_BUILD_GUIDE.md](dashboard/POWERBI_BUILD_GUIDE.md) | Hướng dẫn dựng Dashboard Power BI 2 trang & kiểm tra 12 KPI |
+| [dashboard/power_query_m.pq](dashboard/power_query_m.pq) | Mã Power Query M cho tham số `ProjectRoot` và 9 truy vấn CSV trực tiếp |
+| [dashboard/dax_measures.dax](dashboard/dax_measures.dax) | Bộ công thức DAX Measures chuẩn cho 2 trang (kể cả tỷ lệ `%` chia 100) |
+| [dashboard/powerbi_theme.json](dashboard/powerbi_theme.json) | Theme màu & phông chữ chuẩn nhập thẳng vào Power BI Desktop |
