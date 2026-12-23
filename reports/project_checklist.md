@@ -51,9 +51,9 @@
 | 08 | Huấn luyện KNN, Decision Tree, Random Forest, HistGradientBoosting | [train.py](../scripts/train.py), [10_knn.ipynb](../notebooks/10_knn.ipynb), [11_tree_models.ipynb](../notebooks/11_tree_models.ipynb) | [x] Đạt |
 | 09 | Kiểm định theo thời gian & khả dụng nhãn ở từng fold | [model_comparison.py](../scripts/model_comparison.py), [folds.csv](metrics/folds.csv), [temporal_cv.csv](metrics/temporal_cv.csv) | [x] Đạt |
 | 10 | So sánh chỉ số, chọn ứng viên & báo cáo TV2 | [model_comparison.csv](metrics/model_comparison.csv), [report_tv2.docx](report_tv2.docx), [test_tv2.py](../tests/test_tv2.py) (`9/9 OK`) | [x] Đạt |
-| 11 | Slide thuyết trình tổng hợp toàn nhóm | `presentation/final_presentation.pptx` | [ ] Chờ TV2 hoàn thiện sau Dashboard |
+| 11 | Slide thuyết trình tổng hợp toàn nhóm | `presentation/final_presentation.pptx` | [ ] Chờ TV2 hoàn thiện slide cuối |
 
-### Tuần 3 — Thành viên 3 (Optimization & Evaluation, 10/11 hoàn thành)
+### Tuần 3 — Thành viên 3 (Optimization & Evaluation, 10/10 nhiệm vụ thực hiện — hoàn thành)
 
 | Mã | Hạng mục | Sản phẩm chính / Kết quả chính | Trạng thái |
 | --- | --- | --- | --- |
@@ -63,11 +63,11 @@
 | 04 | Chọn mô hình, tối ưu ngưỡng trên Val & cố định Pipeline | [best_params.json](metrics/best_params.json) (`LogisticRegression`, `C=0.1`, ngưỡng `0.115349`) | [x] Đạt |
 | 05 | Đánh giá cuối cùng trên Test (không chỉnh mô hình theo Test) | [evaluate.py](../scripts/evaluate.py) (`AP=0.0812` gấp `1.88×` Dummy, `ROC-AUC=0.6687`) | [x] Đạt |
 | 06 | Xuất chỉ số đánh giá, Confusion Matrix & dự đoán Test | [final_metrics.csv](metrics/final_metrics.csv) (`4×22`), [confusion_matrix.csv](metrics/confusion_matrix.csv) (`4×11`), [predictions.csv](metrics/predictions.csv) (`14.265×10`) | [x] Đạt |
-| 07 | Feature Importance, phân tích lỗi & báo cáo Word TV3 | [model_interpretation.py](../scripts/model_interpretation.py), [feature_importance.csv](metrics/feature_importance.csv) (`46×14`), [error_analysis.csv](metrics/error_analysis.csv) (`42×20`), [report_tv3.docx](report_tv3.docx) (`46.210` bytes) | [x] Đạt |
+| 07 | Feature Importance, phân tích lỗi & báo cáo TV3 | [model_interpretation.py](../scripts/model_interpretation.py), [feature_importance.csv](metrics/feature_importance.csv) (`46×14`), [error_analysis.csv](metrics/error_analysis.csv) (`42×20`), [report_tv3.docx](report_tv3.docx) (`46.158` bytes), [bao_cao_thanh_vien_3.md](../bao_cao_thanh_vien_3.md) | [x] Đạt |
 | 08 | Lưu Pipeline đã huấn luyện & thông tin ngưỡng | [best_model.joblib](../models/best_model.joblib) (`2.963` bytes), [best_params.json](metrics/best_params.json) | [x] Đạt |
 | 09 | Chức năng dự đoán dữ liệu mới & kiểm thử tự động | [predict.py](../scripts/predict.py), [test_predict.py](../tests/test_predict.py) (`13/13 OK`) | [x] Đạt |
-| 10 | Hoàn thiện README, requirements & kiểm tra chạy lại | [README.md](../README.md), [requirements.txt](../requirements.txt), [project_checklist.md](project_checklist.md) | [x] Đạt |
-| 11 | Dashboard Power BI tối đa 2 trang | [POWERBI_BUILD_GUIDE.md](../dashboard/POWERBI_BUILD_GUIDE.md), [power_query_m.pq](../dashboard/power_query_m.pq), [dax_measures.dax](../dashboard/dax_measures.dax), [powerbi_theme.json](../dashboard/powerbi_theme.json) (`dashboard/late_delivery_dashboard.pbix`) | [ ] Đã chuẩn bị bộ tài nguyên (chờ lưu `.pbix` bằng Power BI Desktop) |
+| 10 | Hoàn thiện README, requirements, báo cáo & kiểm tra chạy lại | [README.md](../README.md), [requirements.txt](../requirements.txt), [bao_cao_thanh_vien_3.md](../bao_cao_thanh_vien_3.md), [project_checklist.md](project_checklist.md) | [x] Đạt |
+| 11 | Dashboard Power BI tối đa 2 trang | — | Lược bỏ theo yêu cầu của Nhóm trưởng |
 
 ---
 
@@ -96,15 +96,15 @@ Toàn bộ 8 bước dưới đây được chạy trực tiếp tại thư mụ
 | 3 | `python scripts/model_tuning.py --mode check --skip-knn` | `0` | `6/6 PASS` hợp đồng dữ liệu & cô lập Test; khớp thứ hạng `5/5` mô hình TV2; `68` cấu hình × `3` kỳ = `204` lượt fit `PASS` |
 | 4 | `python scripts/model_tuning.py --mode save` | `0` | `6/6 PASS` hợp đồng dữ liệu; `5/5 PASS` tái nạp (`max\|Δp\|=0.00e+00`, `2,963` bytes, SHA-256 `ff2f98b2bdc5...` lũy đẳng) |
 | 5 | `python scripts/evaluate.py --no-export` | `0` | `6/6 PASS` tập Test (`14,265` đơn); `AP=0.0812` (`1.88×` Dummy), `ROC-AUC=0.6687`; bất biến `best_params.json`: `PASS` |
-| 6 | Tái xuất `model_interpretation.py` (`report_tv3.docx`) | `0` | `PASS` — `feature_importance` `(46, 14)`, `error_analysis` `(42, 20)`, `report_tv3.docx` (`46,210` bytes, đã sửa lặp `Nhóm 5` và bổ sung danh sách bàn giao), `5/5` tệp khóa bất biến |
+| 6 | Tái xuất `model_interpretation.py` (`report_tv3.docx`) | `0` | `PASS` — `feature_importance` `(46, 14)`, `error_analysis` `(42, 20)`, `report_tv3.docx` (`46,158` bytes, đã gỡ tham chiếu Dashboard và bổ sung `bao_cao_thanh_vien_3.md`), `5/5` tệp khóa bất biến |
 | 7 | `python scripts/predict.py --demo` | `0` | Dự đoán 3 đơn mẫu đúng ngưỡng `0.115349` (`LOW=0`, `HIGH=1`, `EDGE=1`, không ghi tệp rác) |
 | 8 | `python -m unittest discover -s tests -v` | `0` | `Ran 32 tests — OK` (`10` `test_data.py` + `9` `test_tv2.py` + `13` `test_predict.py`) |
-| 9 | Kiểm định bộ tài nguyên Power BI `dashboard/` | `0` | `THEME JSON PASS` (`8` màu), `9/9` Power Query M khớp CSV, `DAX COLUMN REFS PASS` (gồm 3 Measure `%` chia `100`), `KPI MATCH PASS`, liên kết nội bộ `PASS` |
 
 ---
 
 ## 5. Hạng mục còn lại trước khi bàn giao cuối cùng
 
-1. **TV3 — Nhiệm vụ 11:** Mở Microsoft Power BI Desktop, nạp bộ tài nguyên trong `dashboard/` ([POWERBI_BUILD_GUIDE.md](../dashboard/POWERBI_BUILD_GUIDE.md), [power_query_m.pq](../dashboard/power_query_m.pq), [dax_measures.dax](../dashboard/dax_measures.dax), [powerbi_theme.json](../dashboard/powerbi_theme.json)), đối chiếu 12 KPI và lưu thành `dashboard/late_delivery_dashboard.pbix`.
-2. **TV1 — Nhiệm vụ 11:** Tổng hợp nội dung từ TV2 và TV3 vào báo cáo Word toàn nhóm (`reports/final_report.docx`).
-3. **TV2 — Nhiệm vụ 11:** Bổ sung kết quả Test và ảnh/tóm tắt Dashboard vào slide thuyết trình (`presentation/final_presentation.pptx`).
+*(Thành viên 3 đã hoàn tất 10/10 nhiệm vụ thực hiện; phần Dashboard Power BI được lược bỏ theo yêu cầu của Nhóm trưởng.)*
+
+1. **TV1 — Nhiệm vụ 11:** Tổng hợp nội dung từ TV2 và TV3 ([bao_cao_thanh_vien_3.md](../bao_cao_thanh_vien_3.md), [report_tv3.docx](report_tv3.docx)) vào báo cáo Word toàn nhóm (`reports/final_report.docx`).
+2. **TV2 — Nhiệm vụ 11:** Bổ sung kết quả Test và nhận xét chính của TV3 vào slide thuyết trình (`presentation/final_presentation.pptx`).

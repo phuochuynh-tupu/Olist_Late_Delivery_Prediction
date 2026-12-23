@@ -622,7 +622,7 @@ def generate_report_tv3_docx(
             f"{header_prefix} · Đề tài: Dự đoán khả năng giao hàng trễ của đơn hàng thương mại điện tử Olist. "
             f"Phụ trách Tuần 3 (Optimization & Evaluation): kiểm tra tái lập Pipeline, tối ưu siêu tham số theo thời gian trên Train, "
             f"phân tích Overfitting/Underfitting, chốt mô hình và ngưỡng trên Validation, đánh giá cuối cùng trên Test, "
-            f"giải thích mô hình, phân tích lỗi, lưu Pipeline và xây dựng chức năng dự đoán cùng Dashboard Power BI."
+            f"giải thích mô hình, phân tích lỗi, lưu Pipeline, xây dựng chức năng dự đoán và hoàn thiện tài liệu, kiểm chứng khả năng chạy lại dự án."
         )
     )
 
@@ -884,12 +884,12 @@ def generate_report_tv3_docx(
     )
     body.append(
         _xml_paragraph(
-            "Tổng hợp sản phẩm bàn giao Tuần 3 (Nhiệm vụ 01–11): scripts/model_tuning.py, scripts/evaluate.py, "
-            "scripts/model_interpretation.py, scripts/predict.py, tests/test_predict.py (13/13 kiểm thử đạt; toàn dự án 32/32 đạt), "
-            "models/best_model.joblib, reports/metrics/{tuning_results.csv, best_params.json, final_metrics.csv, confusion_matrix.csv, "
-            "predictions.csv, feature_importance.csv, error_analysis.csv}, reports/report_tv3.docx, reports/project_checklist.md, "
-            "README.md, requirements.txt và bộ tài nguyên dựng Power BI 2 trang trong dashboard/ "
-            "(POWERBI_BUILD_GUIDE.md, power_query_m.pq, dax_measures.dax, powerbi_theme.json phục vụ lưu dashboard/late_delivery_dashboard.pbix).",
+            "Tổng hợp sản phẩm bàn giao Tuần 3 (Nhiệm vụ 01–10; hạng mục Dashboard Power BI lược bỏ theo yêu cầu Nhóm trưởng): "
+            "scripts/model_tuning.py, scripts/evaluate.py, scripts/model_interpretation.py, scripts/predict.py, "
+            "tests/test_predict.py (13/13 kiểm thử đạt; toàn dự án 32/32 đạt), models/best_model.joblib, "
+            "reports/metrics/{tuning_results.csv, best_params.json, final_metrics.csv, confusion_matrix.csv, "
+            "predictions.csv, feature_importance.csv, error_analysis.csv}, reports/report_tv3.docx, "
+            "reports/project_checklist.md, bao_cao_thanh_vien_3.md, README.md và requirements.txt.",
             style="Small",
         )
     )

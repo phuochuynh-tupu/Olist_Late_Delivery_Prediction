@@ -186,12 +186,6 @@ Olist_Late_Delivery_Prediction/
 |       |-- test.csv
 |       `-- data_dictionary.csv
 |
-|-- dashboard/
-|   |-- POWERBI_BUILD_GUIDE.md       # Hướng dẫn dựng Dashboard 2 trang (TV3)
-|   |-- power_query_m.pq             # 9 truy vấn Power Query M đọc trực tiếp CSV
-|   |-- dax_measures.dax             # Bộ Measure DAX cho 2 trang
-|   `-- powerbi_theme.json           # Theme màu & font chuẩn cho Power BI
-|
 |-- models/
 |   `-- best_model.joblib            # Pipeline đã huấn luyện & khóa (TV3)
 |
@@ -259,18 +253,16 @@ Olist_Late_Delivery_Prediction/
 |
 |-- bao_cao_thanh_vien_1.md
 |-- bao_cao_thanh_vien_2.md
+|-- bao_cao_thanh_vien_3.md
 |-- .gitignore
 |-- requirements.txt
 `-- README.md
 ```
 
-> Ghi chú: tệp nhị phân `dashboard/late_delivery_dashboard.pbix` được tạo và lưu trực tiếp bằng Microsoft Power BI Desktop từ bộ tài nguyên sẵn có trong `dashboard/`.
-
 ### Ý nghĩa các thư mục
 
 | Thư mục | Chức năng |
 |---|---|
-| `dashboard/` | Chứa theme, Power Query M, DAX measures và hướng dẫn dựng Dashboard Power BI 2 trang |
 | `data/raw/` | Lưu dữ liệu gốc (9 bảng CSV Olist) |
 | `data/interim/` | Lưu dữ liệu đã làm sạch và các bảng đặc trưng trung gian |
 | `data/processed/` | Lưu bộ dữ liệu hoàn chỉnh (`train`, `validation`, `test`, `ml_dataset`, `data_dictionary`) |
@@ -578,7 +570,7 @@ Báo cáo tổng hợp của nhóm được thực hiện sau khi hoàn thành t
 - [x] Xây dựng mô hình cơ sở.
 - [x] Huấn luyện và so sánh các mô hình.
 
-### Giai đoạn 3: Model Optimization & Evaluation — Hoàn thành 10/11 nhiệm vụ
+### Giai đoạn 3: Model Optimization & Evaluation — Hoàn thành
 
 - [x] Kiểm tra tái lập Pipeline TV2 & thiết lập tìm kiếm siêu tham số.
 - [x] Tối ưu siêu tham số bằng CV mở rộng theo thời gian trên Train.
@@ -589,7 +581,9 @@ Báo cáo tổng hợp của nhóm được thực hiện sau khi hoàn thành t
 - [x] Lưu Pipeline đã huấn luyện (`models/best_model.joblib`) và thông tin ngưỡng (`reports/metrics/best_params.json`).
 - [x] Xây dựng chức năng dự đoán dữ liệu mới (`scripts/predict.py`) và kiểm thử (`tests/test_predict.py`).
 - [x] Hoàn thiện `README.md`, `requirements.txt` và kiểm tra khả năng chạy lại (`reports/project_checklist.md`).
-- [ ] Xây dựng Dashboard Power BI tối đa 2 trang (Nhiệm vụ 11 — đã chuẩn bị bộ tài nguyên Power Query M, DAX, Theme và hướng dẫn trong `dashboard/`, chờ lưu tệp `.pbix` bằng Power BI Desktop).
+- [x] Viết báo cáo tổng kết thành viên 3 (`bao_cao_thanh_vien_3.md`, `reports/report_tv3.docx`).
+
+*(Ghi chú: hạng mục Dashboard Power BI được lược bỏ theo yêu cầu của Nhóm trưởng.)*
 
 ### Giai đoạn 4: Báo cáo tổng hợp
 
@@ -727,7 +721,7 @@ Thành viên 3 có thể tiếp tục tối ưu siêu tham số trên Train bằ
 
 Giai đoạn 3 hoàn thiện quy trình tối ưu siêu tham số bằng kiểm định chéo mở rộng theo thời gian trên tập `Train`, chẩn đoán Overfitting/Underfitting, chọn mô hình và tối ưu ngưỡng trên `Validation`, cố định toàn bộ Pipeline trước khi mở `Test` một lần duy nhất, giải thích mô hình, phân tích lỗi, lưu hiện vật mô hình và xây dựng công cụ dự đoán dữ liệu mới có kiểm thử tự động.
 
-[Báo cáo Word TV3](reports/report_tv3.docx) · [Checklist dự án](reports/project_checklist.md) · [Pipeline đã lưu](models/best_model.joblib) · [Cấu hình & ngưỡng chốt](reports/metrics/best_params.json) · [Kết quả cuối cùng](reports/metrics/final_metrics.csv) · [Mã dự đoán](scripts/predict.py)
+[Báo cáo Markdown TV3](bao_cao_thanh_vien_3.md) · [Báo cáo Word TV3](reports/report_tv3.docx) · [Checklist dự án](reports/project_checklist.md) · [Pipeline đã lưu](models/best_model.joblib) · [Cấu hình & ngưỡng chốt](reports/metrics/best_params.json) · [Kết quả cuối cùng](reports/metrics/final_metrics.csv) · [Mã dự đoán](scripts/predict.py)
 
 ### 14.1. Tối ưu siêu tham số & Phân tích Overfitting/Underfitting
 
@@ -816,9 +810,6 @@ predictor = load_predictor()  # tự động kiểm tra toàn vẹn SHA-256
 | [reports/metrics/predictions.csv](reports/metrics/predictions.csv) | Kết quả dự đoán và xếp hạng rủi ro `14.265` đơn Test (`14.265 × 10`) |
 | [reports/metrics/feature_importance.csv](reports/metrics/feature_importance.csv) | Hệ số, Odds Ratio và Permutation Importance (`46 × 14`) |
 | [reports/metrics/error_analysis.csv](reports/metrics/error_analysis.csv) | Phân tích lỗi theo 5 chiều và dịch chuyển phân phối (`42 × 20`) |
+| [bao_cao_thanh_vien_3.md](bao_cao_thanh_vien_3.md) | Báo cáo Markdown tổng kết Giai đoạn 3 và xác nhận bàn giao cho nhóm |
 | [reports/report_tv3.docx](reports/report_tv3.docx) | Báo cáo Word tổng hợp Giai đoạn 3 của Thành viên 3 |
-| [reports/project_checklist.md](reports/project_checklist.md) | Checklist 33 hạng mục và nhật ký kiểm chứng chạy lại toàn dự án |
-| [dashboard/POWERBI_BUILD_GUIDE.md](dashboard/POWERBI_BUILD_GUIDE.md) | Hướng dẫn dựng Dashboard Power BI 2 trang & kiểm tra 12 KPI |
-| [dashboard/power_query_m.pq](dashboard/power_query_m.pq) | Mã Power Query M cho tham số `ProjectRoot` và 9 truy vấn CSV trực tiếp |
-| [dashboard/dax_measures.dax](dashboard/dax_measures.dax) | Bộ công thức DAX Measures chuẩn cho 2 trang (kể cả tỷ lệ `%` chia 100) |
-| [dashboard/powerbi_theme.json](dashboard/powerbi_theme.json) | Theme màu & phông chữ chuẩn nhập thẳng vào Power BI Desktop |
+| [reports/project_checklist.md](reports/project_checklist.md) | Checklist 32 hạng mục và nhật ký kiểm chứng chạy lại toàn dự án |
