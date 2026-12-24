@@ -1,6 +1,6 @@
 # Checklist & Nhật ký kiểm chứng dự án — Olist Late Delivery Prediction
 
-**Nhóm 5 · Môn Máy học · Cập nhật bởi Thành viên 3 (Nhiệm vụ 10)**
+**Nhóm 5 · Môn Máy học · Cập nhật bởi Đỗ Thành Trực – Thành viên 3 (MSSV: 2451062043)**
 
 ---
 
@@ -63,7 +63,7 @@
 | 04 | Chọn mô hình, tối ưu ngưỡng trên Val & cố định Pipeline | [best_params.json](metrics/best_params.json) (`LogisticRegression`, `C=0.1`, ngưỡng `0.115349`) | [x] Đạt |
 | 05 | Đánh giá cuối cùng trên Test (không chỉnh mô hình theo Test) | [evaluate.py](../scripts/evaluate.py) (`AP=0.0812` gấp `1.88×` Dummy, `ROC-AUC=0.6687`) | [x] Đạt |
 | 06 | Xuất chỉ số đánh giá, Confusion Matrix & dự đoán Test | [final_metrics.csv](metrics/final_metrics.csv) (`4×22`), [confusion_matrix.csv](metrics/confusion_matrix.csv) (`4×11`), [predictions.csv](metrics/predictions.csv) (`14.265×10`) | [x] Đạt |
-| 07 | Feature Importance, phân tích lỗi & báo cáo TV3 | [model_interpretation.py](../scripts/model_interpretation.py), [feature_importance.csv](metrics/feature_importance.csv) (`46×14`), [error_analysis.csv](metrics/error_analysis.csv) (`42×20`), [report_tv3.docx](report_tv3.docx) (`46.158` bytes), [bao_cao_thanh_vien_3.md](../bao_cao_thanh_vien_3.md) | [x] Đạt |
+| 07 | Feature Importance, phân tích lỗi, biểu đồ & báo cáo TV3 | [model_interpretation.py](../scripts/model_interpretation.py), [feature_importance.csv](metrics/feature_importance.csv) (`46×14`), [error_analysis.csv](metrics/error_analysis.csv) (`42×20`), `reports/evaluation/` (**5 biểu đồ PNG**), [report_tv3.docx](report_tv3.docx) (`46.283` bytes), [bao_cao_thanh_vien_3.md](../bao_cao_thanh_vien_3.md) | [x] Đạt |
 | 08 | Lưu Pipeline đã huấn luyện & thông tin ngưỡng | [best_model.joblib](../models/best_model.joblib) (`2.963` bytes), [best_params.json](metrics/best_params.json) | [x] Đạt |
 | 09 | Chức năng dự đoán dữ liệu mới & kiểm thử tự động | [predict.py](../scripts/predict.py), [test_predict.py](../tests/test_predict.py) (`13/13 OK`) | [x] Đạt |
 | 10 | Hoàn thiện README, requirements, báo cáo & kiểm tra chạy lại | [README.md](../README.md), [requirements.txt](../requirements.txt), [bao_cao_thanh_vien_3.md](../bao_cao_thanh_vien_3.md), [project_checklist.md](project_checklist.md) | [x] Đạt |
@@ -96,9 +96,10 @@ Toàn bộ 8 bước dưới đây được chạy trực tiếp tại thư mụ
 | 3 | `python scripts/model_tuning.py --mode check --skip-knn` | `0` | `6/6 PASS` hợp đồng dữ liệu & cô lập Test; khớp thứ hạng `5/5` mô hình TV2; `68` cấu hình × `3` kỳ = `204` lượt fit `PASS` |
 | 4 | `python scripts/model_tuning.py --mode save` | `0` | `6/6 PASS` hợp đồng dữ liệu; `5/5 PASS` tái nạp (`max\|Δp\|=0.00e+00`, `2,963` bytes, SHA-256 `ff2f98b2bdc5...` lũy đẳng) |
 | 5 | `python scripts/evaluate.py --no-export` | `0` | `6/6 PASS` tập Test (`14,265` đơn); `AP=0.0812` (`1.88×` Dummy), `ROC-AUC=0.6687`; bất biến `best_params.json`: `PASS` |
-| 6 | Tái xuất `model_interpretation.py` (`report_tv3.docx`) | `0` | `PASS` — `feature_importance` `(46, 14)`, `error_analysis` `(42, 20)`, `report_tv3.docx` (`46,158` bytes, đã gỡ tham chiếu Dashboard và bổ sung `bao_cao_thanh_vien_3.md`), `5/5` tệp khóa bất biến |
+| 6 | Tái xuất `model_interpretation.py` (CSV, 5 PNG & `report_tv3.docx`) | `0` | `PASS` — `feature_importance` `(46, 14)`, `error_analysis` `(42, 20)`, **5/5 PNG** tại `reports/evaluation/` (`243–310 KB`), `report_tv3.docx` (`46,283` bytes), `5/5` tệp khóa bất biến |
 | 7 | `python scripts/predict.py --demo` | `0` | Dự đoán 3 đơn mẫu đúng ngưỡng `0.115349` (`LOW=0`, `HIGH=1`, `EDGE=1`, không ghi tệp rác) |
 | 8 | `python -m unittest discover -s tests -v` | `0` | `Ran 32 tests — OK` (`10` `test_data.py` + `9` `test_tv2.py` + `13` `test_predict.py`) |
+| 9 | `python scripts/model_interpretation.py --charts-only` | `0` | `PASS` — tái sinh đủ 5 biểu đồ PNG hợp lệ, `5/5` tệp khóa bất biến |
 
 ---
 

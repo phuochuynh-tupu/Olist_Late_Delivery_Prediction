@@ -17,10 +17,20 @@ import zipfile
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from scipy.stats import gaussian_kde
 import sklearn
 from sklearn.inspection import permutation_importance
+from sklearn.metrics import (
+    average_precision_score,
+    precision_recall_curve,
+    roc_auc_score,
+    roc_curve,
+)
 
 if __package__:
     from . import config as cfg
@@ -30,6 +40,25 @@ else:
     import config as cfg
     from model_tuning import build_locked_pipeline, load_best_params
     from preprocessing import prepare_data
+
+
+DEFAULT_EVAL_FIGURES_DIR = cfg.REPORTS / "evaluation"
+CHART_COLORS = {
+    "primary": "#1D6FD1",
+    "danger": "#D94848",
+    "success": "#1E9E7A",
+    "warning": "#E89B2D",
+    "navy": "#0F2A44",
+    "muted": "#64748B",
+    "grid": "#CBD5E1",
+}
+EVAL_CHART_FILES = (
+    "01_tuning_overfitting_comparison.png",
+    "02_validation_threshold_optimization.png",
+    "03_final_test_evaluation.png",
+    "04_feature_importance.png",
+    "05_error_analysis_and_drift.png",
+)
 
 
 FEATURE_GROUPS = {
@@ -572,8 +601,8 @@ def generate_report_tv3_docx(
     fi_df: pd.DataFrame,
     raw_perm_df: pd.DataFrame,
     ea_df: pd.DataFrame,
-    author: str = "Thành viên 3 – Nhóm 5",
-    mssv: str = "",
+    author: str = "Đỗ Thành Trực – Thành viên 3",
+    mssv: str = "2451062043",
 ) -> Path:
     """Sinh báo cáo Word `reports/report_tv3.docx` kế thừa style từ `report_tv2.docx`."""
     if not template_path.is_file():
@@ -888,8 +917,10 @@ def generate_report_tv3_docx(
             "scripts/model_tuning.py, scripts/evaluate.py, scripts/model_interpretation.py, scripts/predict.py, "
             "tests/test_predict.py (13/13 kiểm thử đạt; toàn dự án 32/32 đạt), models/best_model.joblib, "
             "reports/metrics/{tuning_results.csv, best_params.json, final_metrics.csv, confusion_matrix.csv, "
-            "predictions.csv, feature_importance.csv, error_analysis.csv}, reports/report_tv3.docx, "
-            "reports/project_checklist.md, bao_cao_thanh_vien_3.md, README.md và requirements.txt.",
+            "predictions.csv, feature_importance.csv, error_analysis.csv}, "
+            "reports/evaluation/{01_tuning_overfitting_comparison.png, 02_validation_threshold_optimization.png, "
+            "03_final_test_evaluation.png, 04_feature_importance.png, 05_error_analysis_and_drift.png}, "
+            "reports/report_tv3.docx, reports/project_checklist.md, bao_cao_thanh_vien_3.md, README.md và requirements.txt.",
             style="Small",
         )
     )
@@ -939,14 +970,606 @@ def generate_report_tv3_docx(
     return report_path
 
 
+def _configure_plot_style() -> None:
+    """Thiết lập phong cách biểu đồ thống nhất, hỗ trợ đầy đủ tiếng Việt."""
+    plt.rcParams.update({
+        "font.family": "DejaVu Sans",
+        "axes.facecolor": "#FFFFFF",
+        "figure.facecolor": "#FFFFFF",
+        "axes.edgecolor": "#CBD5E1",
+        "axes.linewidth": 0.9,
+        "axes.titlesize": 12.2,
+        "axes.titleweight": "bold",
+        "axes.titlecolor": CHART_COLORS["navy"],
+        "axes.labelsize": 10.2,
+        "axes.labelcolor": CHART_COLORS["navy"],
+        "xtick.color": "#334155",
+        "ytick.color": "#334155",
+        "xtick.labelsize": 9.3,
+        "ytick.labelsize": 9.3,
+        "legend.frameon": True,
+        "legend.facecolor": "#FFFFFF",
+        "legend.edgecolor": "#E2E8F0",
+        "legend.fontsize": 9.0,
+        "savefig.dpi": 180,
+        "savefig.facecolor": "#FFFFFF",
+    })
+
+
+def _style_axis(ax, grid_axis: str = "y") -> None:
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.grid(axis=grid_axis, linestyle="--", linewidth=0.65, color=CHART_COLORS["grid"], alpha=0.75)
+    ax.set_axisbelow(True)
+
+
+def _derive_raw_perm_from_fi(fi_df: pd.DataFrame) -> pd.DataFrame:
+    """Tái dựng bảng Permutation Importance cấp 20 đặc trưng gốc từ feature_importance.csv."""
+    grouped = (
+        fi_df.groupby("source_feature", as_index=False)
+        .agg(
+            feature_group=("feature_group", "first"),
+            perm_ap_drop_val=("source_perm_ap_drop_val", "first"),
+            perm_ap_std_val=("source_perm_ap_std_val", "first"),
+            perm_ap_drop_test=("source_perm_ap_drop_test", "first"),
+            perm_ap_std_test=("source_perm_ap_std_test", "first"),
+        )
+        .sort_values(by=["perm_ap_drop_val", "source_feature"], ascending=[False, True], kind="mergesort")
+        .reset_index(drop=True)
+    )
+    return grouped
+
+
+def plot_tuning_overfitting(tuning_df: pd.DataFrame, out_path: Path) -> Path:
+    """Biểu đồ 1: So sánh Train/CV/Validation AP và phân bố 68 cấu hình theo trạng thái fit."""
+    _configure_plot_style()
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14.8, 5.9), gridspec_kw={"width_ratios": [1.08, 1.0]})
+
+    # Panel A: Top cấu hình mỗi họ mô hình
+    best = tuning_df.loc[tuning_df["is_best_for_model"]].sort_values("overall_rank").reset_index(drop=True)
+    labels = [
+        f"{r.model}\n(Hạng #{int(r.overall_rank)} · {r.fit_status})"
+        for r in best.itertuples(index=False)
+    ]
+    x = np.arange(len(best))
+    w = 0.255
+
+    bars_tr = ax1.bar(
+        x - w, best["full_train_AP"], width=w,
+        color=CHART_COLORS["navy"], label="Full Train AP (63.476 đơn)",
+    )
+    bars_cv = ax1.bar(
+        x, best["cv_AP_mean"], width=w,
+        color=CHART_COLORS["primary"], label="CV AP trung bình (3 kỳ ± 1 std)",
+        yerr=best["cv_AP_std"], capsize=4,
+        error_kw={"elinewidth": 1.2, "ecolor": "#1E3A8A"},
+    )
+    bars_val = ax1.bar(
+        x + w, best["val_AP"], width=w,
+        color=CHART_COLORS["success"], label="Validation AP (12.237 đơn)",
+    )
+
+    for b in bars_tr:
+        h = b.get_height()
+        ax1.text(b.get_x() + b.get_width() / 2, h + 0.009, _fmt_vi(h, 4), ha="center", va="bottom", fontsize=8.5, fontweight="bold", color=CHART_COLORS["navy"])
+    for b, std_val in zip(bars_cv, best["cv_AP_std"]):
+        h = b.get_height()
+        ax1.text(b.get_x() + b.get_width() / 2, h + std_val + 0.012, f"{_fmt_vi(h, 4)}\n(±{_fmt_vi(std_val, 3)})", ha="center", va="bottom", fontsize=7.6, color="#1E3A8A")
+    for b in bars_val:
+        h = b.get_height()
+        ax1.text(b.get_x() + b.get_width() / 2, h + 0.009, _fmt_vi(h, 4), ha="center", va="bottom", fontsize=8.5, fontweight="bold", color=CHART_COLORS["success"])
+
+    ax1.set_title("A. Ứng viên tốt nhất của từng họ mô hình", pad=12)
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(labels, fontsize=9.0)
+    ax1.set_ylabel("Average Precision (AP)")
+    ax1.set_ylim(0.0, 0.54)
+    ax1.legend(loc="upper left")
+    _style_axis(ax1, "y")
+
+    # Panel B: Scatter 68 cấu hình (Full Train AP vs Validation AP)
+    status_styles = [
+        ("Good Fit", CHART_COLORS["success"], "o", 52),
+        ("Overfitting", CHART_COLORS["danger"], "^", 62),
+        ("Underfitting", CHART_COLORS["warning"], "s", 50),
+    ]
+    for status, color, marker, size in status_styles:
+        sub = tuning_df.loc[tuning_df["fit_status"] == status]
+        ax2.scatter(
+            sub["full_train_AP"], sub["val_AP"],
+            c=color, marker=marker, s=size, alpha=0.82,
+            edgecolors="#FFFFFF", linewidths=0.5,
+            label=f"{status} ({len(sub)} cấu hình)",
+        )
+
+    diag_max = 0.24
+    ax2.plot([0.04, diag_max], [0.04, diag_max], linestyle="--", linewidth=1.2, color=CHART_COLORS["muted"], label="Đường chuẩn y = x (Gap = 0)")
+
+    top1 = tuning_df.loc[tuning_df["overall_rank"] == 1].iloc[0]
+    ax2.scatter(
+        [top1["full_train_AP"]], [top1["val_AP"]],
+        marker="*", s=240, color="#FACC15", edgecolors=CHART_COLORS["navy"], linewidths=1.0, zorder=5,
+        label="Cấu hình chốt (#1 LR, C=0,1)",
+    )
+    ax2.annotate(
+        "Chốt #1: Logistic Regression\n(C=0,1 · Val AP=0,1250)",
+        xy=(top1["full_train_AP"], top1["val_AP"]),
+        xytext=(0.24, 0.132),
+        fontsize=8.6,
+        color=CHART_COLORS["navy"],
+        fontweight="bold",
+        bbox={"boxstyle": "round,pad=0.35", "facecolor": "#FEF9C3", "edgecolor": "#CA8A04", "linewidth": 0.9},
+        arrowprops={"arrowstyle": "->", "color": CHART_COLORS["navy"], "linewidth": 1.1},
+    )
+
+    ax2.set_title("B. Phân bố 68 cấu hình: Full Train AP vs Validation AP", pad=12)
+    ax2.set_xlabel("Full Train AP (đo trên 63.476 đơn Train)")
+    ax2.set_ylabel("Validation AP (đo trên 12.237 đơn Validation)")
+    ax2.set_xlim(0.05, 0.62)
+    ax2.set_ylim(0.055, 0.145)
+    ax2.legend(loc="lower right", fontsize=8.3)
+    _style_axis(ax2, "both")
+
+    fig.suptitle(
+        "So sánh tối ưu siêu tham số và chẩn đoán Overfitting / Underfitting (Train CV · Full Train · Validation)",
+        fontsize=13.6, fontweight="bold", color=CHART_COLORS["navy"], y=0.98,
+    )
+    fig.tight_layout(rect=[0, 0, 1, 0.93])
+    fig.savefig(out_path, bbox_inches="tight")
+    plt.close(fig)
+    return out_path
+
+
+def plot_threshold_optimization(
+    y_val: np.ndarray,
+    prob_val: np.ndarray,
+    best_config: dict,
+    out_path: Path,
+) -> Path:
+    """Biểu đồ 2: Đường cong tối ưu ngưỡng (Precision, Recall, F1, F2) trên tập Validation."""
+    _configure_plot_style()
+    precision, recall, thresholds = precision_recall_curve(y_val, prob_val)
+    p = precision[:-1]
+    r = recall[:-1]
+    t = thresholds
+
+    f1_denom = p + r
+    f1 = np.divide(2.0 * p * r, f1_denom, out=np.zeros_like(f1_denom), where=f1_denom > 0)
+    f2_denom = 4.0 * p + r
+    f2 = np.divide(5.0 * p * r, f2_denom, out=np.zeros_like(f2_denom), where=f2_denom > 0)
+
+    locked_thr = float(best_config["threshold_optimization"]["locked_threshold"])
+    ref_f2_thr = float(best_config["threshold_optimization"]["reference_f2_threshold"])
+    vm = best_config["validation_metrics_at_locked_threshold"]
+    f2_m = best_config["validation_threshold_comparison"]["reference_max_f2"]
+
+    fig, ax = plt.subplots(figsize=(11.8, 6.1))
+    ax.plot(t, p, color=CHART_COLORS["primary"], linewidth=2.0, label="Precision")
+    ax.plot(t, r, color=CHART_COLORS["success"], linewidth=2.0, label="Recall")
+    ax.plot(t, f1, color=CHART_COLORS["danger"], linewidth=2.4, label="F1-score (tiêu chí chốt)")
+    ax.plot(t, f2, color=CHART_COLORS["warning"], linewidth=2.0, linestyle="--", label="F2-score (tham chiếu)")
+
+    ax.axvline(
+        locked_thr, color=CHART_COLORS["danger"], linestyle="--", linewidth=1.6,
+        label=f"Ngưỡng chốt max F1 = {locked_thr:.6f}",
+    )
+    ax.axvline(
+        ref_f2_thr, color=CHART_COLORS["warning"], linestyle=":", linewidth=1.5,
+        label=f"Tham chiếu max F2 = {ref_f2_thr:.6f}",
+    )
+
+    for metric_val, color in [
+        (vm["Precision"], CHART_COLORS["primary"]),
+        (vm["Recall"], CHART_COLORS["success"]),
+        (vm["F1"], CHART_COLORS["danger"]),
+        (vm["F2"], CHART_COLORS["warning"]),
+    ]:
+        ax.scatter([locked_thr], [metric_val], color=color, s=58, edgecolors="#FFFFFF", linewidths=0.9, zorder=5)
+
+    info_text = (
+        f"Ngưỡng chốt: {locked_thr:.6f} (max F1)\n"
+        f"• Precision = {_fmt_vi(100 * vm['Precision'], 2)}% ({_fmt_int(vm['TP'])} / {_fmt_int(vm['alert_count'])} cảnh báo)\n"
+        f"• Recall      = {_fmt_vi(100 * vm['Recall'], 2)}% ({_fmt_int(vm['TP'])} / {_fmt_int(int(y_val.sum()))} đơn trễ)\n"
+        f"• F1-score  = {_fmt_vi(vm['F1'], 4)}  |  F2-score = {_fmt_vi(vm['F2'], 4)}\n"
+        f"• Cảnh báo: {_fmt_int(vm['alert_count'])} / {_fmt_int(len(y_val))} đơn ({_fmt_vi(100 * vm['alert_rate'], 2)}%)\n"
+        f"• Giảm 70,0% FP so với TV2 mặc định (3.684 → 1.105)"
+    )
+    ax.text(
+        0.215, 0.56, info_text,
+        fontsize=8.9, color=CHART_COLORS["navy"], va="center",
+        bbox={"boxstyle": "round,pad=0.55", "facecolor": "#F8FAFC", "edgecolor": CHART_COLORS["danger"], "linewidth": 1.0},
+    )
+    ax.annotate(
+        f"max F2 = {_fmt_vi(f2_m['F2'], 4)}",
+        xy=(ref_f2_thr, f2_m["F2"]),
+        xytext=(0.014, 0.45),
+        fontsize=8.2, color="#B45309", fontweight="bold",
+        arrowprops={"arrowstyle": "->", "color": CHART_COLORS["warning"], "linewidth": 1.0},
+    )
+
+    ax.set_title(
+        "Đường cong tối ưu ngưỡng phân loại trên tập Validation (12.237 đơn · Logistic Regression)",
+        pad=12, fontsize=13.0,
+    )
+    ax.set_xlabel("Ngưỡng xác suất dự đoán – Threshold (phạm vi xác suất Val: 0,0004 – 0,4001)")
+    ax.set_ylabel("Giá trị chỉ số (tỷ lệ 0 – 1)")
+    ax.set_xlim(0.0, 0.42)
+    ax.set_ylim(0.0, 1.03)
+    ax.legend(loc="upper right", fontsize=8.8)
+    _style_axis(ax, "both")
+
+    fig.tight_layout()
+    fig.savefig(out_path, bbox_inches="tight")
+    plt.close(fig)
+    return out_path
+
+
+def plot_final_test_evaluation(
+    predictions_df: pd.DataFrame,
+    confusion_df: pd.DataFrame,
+    final_metrics_df: pd.DataFrame,
+    locked_threshold: float,
+    out_path: Path,
+) -> Path:
+    """Biểu đồ 3: 3 hình ghép đánh giá cuối cùng trên Test (Confusion Matrix, ROC, PR)."""
+    _configure_plot_style()
+    y_test = predictions_df["late_delivery"].to_numpy(dtype=int)
+    prob_test = predictions_df["predicted_probability"].to_numpy(dtype=float)
+
+    cm_counts = confusion_df.set_index("outcome")["count"].to_dict()
+    cm_pct = confusion_df.set_index("outcome")["percent_of_total"].to_dict()
+    tn, fp, fn, tp = int(cm_counts["TN"]), int(cm_counts["FP"]), int(cm_counts["FN"]), int(cm_counts["TP"])
+    test_row = final_metrics_df.loc[final_metrics_df["is_final_test"].astype(bool)].iloc[0]
+    dummy_row = final_metrics_df.loc[
+        (final_metrics_df["split"] == "test") & (~final_metrics_df["is_final_test"].astype(bool))
+    ].iloc[0]
+
+    auc_val = float(roc_auc_score(y_test, prob_test))
+    ap_val = float(average_precision_score(y_test, prob_test))
+    base_ap = float(dummy_row["AP"])
+    op_fpr = fp / (fp + tn)
+    op_tpr = tp / (tp + fn)
+    op_prec = tp / (tp + fp)
+
+    fig, (ax_cm, ax_roc, ax_pr) = plt.subplots(1, 3, figsize=(16.8, 5.6))
+
+    # Panel 1: Confusion Matrix
+    matrix = np.array([[tn, fp], [fn, tp]], dtype=float)
+    im = ax_cm.imshow(matrix, cmap="Blues", vmin=0, vmax=max(matrix.ravel()) * 1.08)
+    cbar = fig.colorbar(im, ax=ax_cm, fraction=0.046, pad=0.04)
+    cbar.set_label("Số đơn hàng (đơn)", fontsize=9.0, color=CHART_COLORS["navy"])
+    cell_specs = [
+        (0, 0, "TN", tn, cm_pct["TN"]),
+        (0, 1, "FP", fp, cm_pct["FP"]),
+        (1, 0, "FN", fn, cm_pct["FN"]),
+        (1, 1, "TP", tp, cm_pct["TP"]),
+    ]
+    threshold_color = matrix.max() * 0.5
+    for r_idx, c_idx, tag, cnt, pct in cell_specs:
+        txt_color = "#FFFFFF" if matrix[r_idx, c_idx] > threshold_color else CHART_COLORS["navy"]
+        ax_cm.text(
+            c_idx, r_idx,
+            f"{tag}\n{_fmt_int(cnt)}\n({_fmt_vi(pct, 2)}%)",
+            ha="center", va="center", fontsize=11.0, fontweight="bold", color=txt_color,
+        )
+    ax_cm.set_xticks([0, 1])
+    ax_cm.set_yticks([0, 1])
+    ax_cm.set_xticklabels(["Đúng hạn / sớm\n(0)", "Cảnh báo trễ\n(1)"])
+    ax_cm.set_yticklabels(["Đúng hạn / sớm\n(0)", "Giao trễ\n(1)"])
+    ax_cm.set_xlabel("Nhãn dự đoán (Predicted Label)")
+    ax_cm.set_ylabel("Nhãn thực tế (Actual Label)")
+    ax_cm.set_title("A. Ma trận nhầm lẫn trên Test", pad=12)
+
+    # Panel 2: ROC Curve
+    fpr, tpr, _ = roc_curve(y_test, prob_test)
+    ax_roc.plot(fpr, tpr, color=CHART_COLORS["primary"], linewidth=2.2, label=f"Logistic Regression (AUC = {_fmt_vi(auc_val, 4)})")
+    ax_roc.plot([0, 1], [0, 1], linestyle="--", linewidth=1.3, color=CHART_COLORS["muted"], label="Dummy Baseline (AUC = 0,5000)")
+    ax_roc.scatter([op_fpr], [op_tpr], marker="*", s=180, color=CHART_COLORS["danger"], edgecolors="#FFFFFF", linewidths=0.8, zorder=5, label=f"Ngưỡng khóa ({locked_threshold:.4f})")
+    ax_roc.annotate(
+        f"FPR = {_fmt_vi(100 * op_fpr, 2)}%\nTPR = {_fmt_vi(100 * op_tpr, 2)}%",
+        xy=(op_fpr, op_tpr), xytext=(op_fpr + 0.14, op_tpr - 0.12),
+        fontsize=8.4, color=CHART_COLORS["danger"], fontweight="bold",
+        arrowprops={"arrowstyle": "->", "color": CHART_COLORS["danger"], "linewidth": 1.0},
+    )
+    ax_roc.set_xlim(-0.01, 1.01)
+    ax_roc.set_ylim(-0.01, 1.02)
+    ax_roc.set_xlabel("Tỷ lệ dương giả – FPR (False Positive Rate)")
+    ax_roc.set_ylabel("Tỷ lệ dương thật – TPR / Recall")
+    ax_roc.set_title("B. Đường cong ROC", pad=12)
+    ax_roc.legend(loc="lower right", fontsize=8.4)
+    _style_axis(ax_roc, "both")
+
+    # Panel 3: Precision–Recall Curve
+    prec, rec, _ = precision_recall_curve(y_test, prob_test)
+    ap_lift = ap_val / base_ap if base_ap > 0 else 0.0
+    ax_pr.plot(rec, prec, color=CHART_COLORS["primary"], linewidth=2.2, label=f"Logistic Regression (AP = {_fmt_vi(ap_val, 4)}; {ap_lift:.2f}×)")
+    ax_pr.axhline(base_ap, linestyle="--", linewidth=1.3, color=CHART_COLORS["muted"], label=f"Dummy Baseline (AP = {_fmt_vi(base_ap, 4)})")
+    ax_pr.scatter([op_tpr], [op_prec], marker="*", s=180, color=CHART_COLORS["danger"], edgecolors="#FFFFFF", linewidths=0.8, zorder=5, label=f"Ngưỡng khóa ({locked_threshold:.4f})")
+    ax_pr.annotate(
+        f"Recall = {_fmt_vi(100 * op_tpr, 2)}%\nPrecision = {_fmt_vi(100 * op_prec, 2)}%",
+        xy=(op_tpr, op_prec), xytext=(op_tpr + 0.10, op_prec + 0.11),
+        fontsize=8.4, color=CHART_COLORS["danger"], fontweight="bold",
+        arrowprops={"arrowstyle": "->", "color": CHART_COLORS["danger"], "linewidth": 1.0},
+    )
+    ax_pr.set_xlim(-0.01, 1.01)
+    ax_pr.set_ylim(0.0, 0.45)
+    ax_pr.set_xlabel("Recall (độ bao phủ đơn trễ)")
+    ax_pr.set_ylabel("Precision (tỷ lệ cảnh báo đúng; thang 0 – 0,45)")
+    ax_pr.set_title("C. Đường cong Precision–Recall", pad=12)
+    ax_pr.legend(loc="upper right", fontsize=8.4)
+    _style_axis(ax_pr, "both")
+
+    fig.suptitle(
+        f"Đánh giá cuối cùng trên tập Test ({_fmt_int(len(y_test))} đơn · {int(y_test.sum())} đơn trễ = {_fmt_vi(100 * float(test_row['positive_rate']), 2)}% · Ngưỡng khóa = {locked_threshold:.6f})",
+        fontsize=13.5, fontweight="bold", color=CHART_COLORS["navy"], y=0.99,
+    )
+    fig.tight_layout(rect=[0, 0, 1, 0.93])
+    fig.savefig(out_path, bbox_inches="tight")
+    plt.close(fig)
+    return out_path
+
+
+def plot_feature_importance(
+    fi_df: pd.DataFrame,
+    raw_perm_df: pd.DataFrame,
+    out_path: Path,
+) -> Path:
+    """Biểu đồ 4: Top 12 đặc trưng theo hệ số chuẩn hóa β (kèm OR) và Top 10 Permutation Importance."""
+    _configure_plot_style()
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16.4, 6.8), gridspec_kw={"width_ratios": [1.08, 1.0]})
+
+    # Panel A: Top 12 theo |coefficient|
+    top_coef = fi_df.head(12).iloc[::-1].reset_index(drop=True)
+    y_pos = np.arange(len(top_coef))
+    bar_colors = [CHART_COLORS["danger"] if c > 0 else CHART_COLORS["success"] for c in top_coef["coefficient"]]
+    ax1.barh(y_pos, top_coef["coefficient"], height=0.66, color=bar_colors, edgecolor="#FFFFFF", linewidth=0.5)
+    ax1.axvline(0, color=CHART_COLORS["navy"], linewidth=1.0)
+
+    for i, r in enumerate(top_coef.itertuples(index=False)):
+        coef = float(r.coefficient)
+        label_txt = f"{_fmt_vi(coef, 2)} (OR {_fmt_vi(r.odds_ratio, 2)})"
+        if coef >= 0:
+            ax1.text(coef + 0.025, i, label_txt, va="center", ha="left", fontsize=8.3, color=CHART_COLORS["navy"])
+        else:
+            ax1.text(coef - 0.025, i, label_txt, va="center", ha="right", fontsize=8.3, color=CHART_COLORS["navy"])
+
+    ax1.set_yticks(y_pos)
+    ax1.set_yticklabels(top_coef["encoded_feature"], fontsize=9.2)
+    ax1.set_xlim(-1.12, 1.40)
+    ax1.set_xlabel("Hệ số chuẩn hóa β (log-odds; kèm Odds Ratio trong ngoặc)")
+    ax1.set_title("A. Top 12 đặc trưng mã hóa theo |β| (Logistic Regression)", pad=12)
+
+    from matplotlib.patches import Patch
+    ax1.legend(
+        handles=[
+            Patch(facecolor=CHART_COLORS["danger"], label="Tăng nguy cơ trễ (β > 0)"),
+            Patch(facecolor=CHART_COLORS["success"], label="Giảm nguy cơ trễ (β < 0)"),
+        ],
+        loc="lower right", fontsize=8.6,
+    )
+    _style_axis(ax1, "x")
+
+    # Panel B: Top 10 Permutation Importance (ΔAP trên Validation & Test)
+    top_perm = raw_perm_df.head(10).iloc[::-1].reset_index(drop=True)
+    y_perm = np.arange(len(top_perm))
+    bh = 0.36
+    ax2.barh(
+        y_perm + bh / 2, top_perm["perm_ap_drop_val"], height=bh,
+        color=CHART_COLORS["primary"], label="Validation (ΔAP ± std)",
+        xerr=top_perm["perm_ap_std_val"], capsize=2.8,
+        error_kw={"elinewidth": 0.95, "ecolor": "#1E3A8A"},
+    )
+    ax2.barh(
+        y_perm - bh / 2, top_perm["perm_ap_drop_test"], height=bh,
+        color=CHART_COLORS["warning"], label="Test (ΔAP ± std)",
+        xerr=top_perm["perm_ap_std_test"], capsize=2.8,
+        error_kw={"elinewidth": 0.95, "ecolor": "#92400E"},
+    )
+    ax2.axvline(0, color=CHART_COLORS["navy"], linewidth=1.0)
+
+    for i, r in enumerate(top_perm.itertuples(index=False)):
+        vv = float(r.perm_ap_drop_val)
+        vs = float(r.perm_ap_std_val)
+        tv = float(r.perm_ap_drop_test)
+        ts = float(r.perm_ap_std_test)
+        ax2.text(vv + vs + 0.0018, i + bh / 2, _fmt_vi(vv, 4), va="center", ha="left", fontsize=7.6, color="#1E3A8A", fontweight="bold")
+        if tv >= 0:
+            ax2.text(tv + ts + 0.0018, i - bh / 2, _fmt_vi(tv, 4), va="center", ha="left", fontsize=7.4, color="#92400E")
+        else:
+            ax2.text(tv - ts - 0.0018, i - bh / 2, _fmt_vi(tv, 4), va="center", ha="right", fontsize=7.4, color="#92400E")
+
+    ax2.set_yticks(y_perm)
+    ax2.set_yticklabels(top_perm["source_feature"], fontsize=9.2)
+    ax2.set_xlim(-0.045, 0.076)
+    ax2.set_xlabel("Mức sụt giảm Average Precision khi hoán vị đặc trưng (ΔAP)")
+    ax2.set_title("B. Top 10 đặc trưng gốc theo Permutation Importance", pad=12)
+    ax2.legend(loc="lower right", fontsize=8.6)
+    _style_axis(ax2, "x")
+
+    fig.suptitle(
+        "Giải thích độ quan trọng đặc trưng (Trọng số chuẩn hóa β & Permutation Importance — promised_days đứng đầu)",
+        fontsize=13.4, fontweight="bold", color=CHART_COLORS["navy"], y=0.98,
+    )
+    fig.tight_layout(rect=[0, 0, 1, 0.93])
+    fig.savefig(out_path, bbox_inches="tight")
+    plt.close(fig)
+    return out_path
+
+
+def plot_error_analysis_and_drift(
+    ea_df: pd.DataFrame,
+    train_days: pd.Series,
+    val_days: pd.Series,
+    test_days: pd.Series,
+    out_path: Path,
+) -> Path:
+    """Biểu đồ 5: Phân bố FP/FN theo tuyến vận chuyển và dịch chuyển phân phối promised_days."""
+    _configure_plot_style()
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15.8, 6.0), gridspec_kw={"width_ratios": [1.02, 1.05]})
+
+    # Panel A: FP / FN theo tuyến vận chuyển
+    routes = ea_df.loc[ea_df["analysis_type"] == "by_shipping_route"].reset_index(drop=True)
+    route_labels = [
+        str(s).replace(" (", "\n(").replace(" thiếu tọa độ", "\nthiếu tọa độ")
+        for s in routes["segment"]
+    ]
+    x = np.arange(len(routes))
+    w = 0.36
+    total_fp = int(routes["FP"].sum())
+    total_fn = int(routes["FN"].sum())
+
+    b_fp = ax1.bar(x - w / 2, routes["FP"], width=w, color=CHART_COLORS["danger"], label=f"FP – Cảnh báo sai ({_fmt_int(total_fp)} đơn)")
+    b_fn = ax1.bar(x + w / 2, routes["FN"], width=w, color=CHART_COLORS["warning"], label=f"FN – Bỏ sót đơn trễ ({_fmt_int(total_fn)} đơn)")
+
+    for b in b_fp:
+        h = int(round(b.get_height()))
+        pct = 100.0 * h / total_fp if total_fp > 0 else 0.0
+        txt = f"{_fmt_int(h)}\n({_fmt_vi(pct, 1)}%)" if h >= 50 else f"{_fmt_int(h)}"
+        ax1.text(b.get_x() + b.get_width() / 2, h + 38, txt, ha="center", va="bottom", fontsize=8.0, fontweight="bold", color="#991B1B")
+    for b in b_fn:
+        h = int(round(b.get_height()))
+        pct = 100.0 * h / total_fn if total_fn > 0 else 0.0
+        txt = f"{_fmt_int(h)}\n({_fmt_vi(pct, 1)}%)" if h >= 40 else f"{_fmt_int(h)}"
+        ax1.text(b.get_x() + b.get_width() / 2, h + 38, txt, ha="center", va="bottom", fontsize=8.0, fontweight="bold", color="#92400E")
+
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(route_labels, fontsize=8.9)
+    ax1.set_ylim(0, 2480)
+    ax1.set_ylabel("Số đơn hàng dự đoán sai (đơn)")
+    ax1.set_title("A. Phân bố lỗi FP / FN theo tuyến vận chuyển (Test)", pad=12)
+    ax1.legend(loc="upper left", fontsize=8.8)
+    _style_axis(ax1, "y")
+
+    # Panel B: Dịch chuyển phân phối promised_days giữa Train / Validation / Test
+    grid = np.linspace(0, 60, 400)
+    series_specs = [
+        ("Train", train_days.dropna().to_numpy(dtype=float), CHART_COLORS["primary"]),
+        ("Validation", val_days.dropna().to_numpy(dtype=float), CHART_COLORS["success"]),
+        ("Test", test_days.dropna().to_numpy(dtype=float), CHART_COLORS["danger"]),
+    ]
+    means = {}
+    for name, values, color in series_specs:
+        mean_val = float(np.mean(values))
+        means[name] = mean_val
+        clipped = values[(values >= 0) & (values <= 60)]
+        kde = gaussian_kde(clipped, bw_method=0.28)
+        density = kde(grid)
+        ax2.plot(grid, density, color=color, linewidth=2.2, label=f"{name} (n={_fmt_int(len(values))}, TB = {_fmt_vi(mean_val, 2)} ngày)")
+        ax2.fill_between(grid, density, color=color, alpha=0.10)
+        ax2.axvline(mean_val, color=color, linestyle="--", linewidth=1.35, alpha=0.9)
+
+    drift_pct = 100.0 * (means["Test"] - means["Validation"]) / means["Validation"]
+    ax2.annotate(
+        "",
+        xy=(means["Test"], 0.0565),
+        xytext=(means["Validation"], 0.0565),
+        arrowprops={"arrowstyle": "<->", "color": CHART_COLORS["danger"], "linewidth": 1.6},
+    )
+    ax2.annotate(
+        f"Test − Validation:\n{_fmt_vi(drift_pct, 1)}% ({_fmt_vi(means['Test'] - means['Validation'], 2)} ngày)",
+        xy=((means["Test"] + means["Validation"]) / 2.0, 0.057),
+        xytext=(31.0, 0.0535),
+        fontsize=8.7, fontweight="bold", color=CHART_COLORS["danger"],
+        bbox={"boxstyle": "round,pad=0.38", "facecolor": "#FEF2F2", "edgecolor": CHART_COLORS["danger"], "linewidth": 0.9},
+        arrowprops={"arrowstyle": "->", "color": CHART_COLORS["danger"], "linewidth": 1.1, "connectionstyle": "arc3,rad=0.12"},
+    )
+    ax2.set_xlim(0, 60)
+    ax2.set_ylim(0, 0.072)
+    ax2.set_xlabel("Thời hạn hứa giao – promised_days (ngày; hiển thị 0–60 ngày, >99,7% dữ liệu)")
+    ax2.set_ylabel("Mật độ xác suất (Density)")
+    ax2.set_title("B. Dịch chuyển phân phối promised_days theo thời gian", pad=12)
+    ax2.legend(loc="upper right", fontsize=8.4)
+    _style_axis(ax2, "both")
+
+    fig.suptitle(
+        "Phân tích lỗi dự đoán trên tập Test và hiện tượng dịch chuyển phân phối (Temporal Drift)",
+        fontsize=13.5, fontweight="bold", color=CHART_COLORS["navy"], y=0.98,
+    )
+    fig.tight_layout(rect=[0, 0, 1, 0.93])
+    fig.savefig(out_path, bbox_inches="tight")
+    plt.close(fig)
+    return out_path
+
+
+def generate_evaluation_charts(
+    data=None,
+    test_df: pd.DataFrame | None = None,
+    best_config: dict | None = None,
+    pipe=None,
+    tuning_df: pd.DataFrame | None = None,
+    final_metrics_df: pd.DataFrame | None = None,
+    confusion_df: pd.DataFrame | None = None,
+    predictions_df: pd.DataFrame | None = None,
+    fi_df: pd.DataFrame | None = None,
+    raw_perm_df: pd.DataFrame | None = None,
+    ea_df: pd.DataFrame | None = None,
+    metrics_dir: Path | None = None,
+    eval_dir: Path | None = None,
+) -> list[Path]:
+    """Sinh và kiểm tra đầy đủ 5 biểu đồ PNG Giai đoạn 3 vào reports/evaluation/."""
+    resolved_metrics = Path(metrics_dir) if metrics_dir is not None else cfg.REPORTS / "metrics"
+    out_dir = Path(eval_dir) if eval_dir is not None else DEFAULT_EVAL_FIGURES_DIR
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    if data is None:
+        data = prepare_data()
+    if test_df is None:
+        test_df = pd.read_csv(cfg.PROCESSED / "test.csv")
+    if best_config is None:
+        best_config = load_best_params(metrics_dir=resolved_metrics)
+    if pipe is None:
+        pipe, locked_threshold = build_locked_pipeline(data=data, best_config=best_config)
+    else:
+        locked_threshold = float(best_config["threshold_optimization"]["locked_threshold"])
+
+    if tuning_df is None:
+        tuning_df = pd.read_csv(resolved_metrics / "tuning_results.csv")
+    if final_metrics_df is None:
+        final_metrics_df = pd.read_csv(resolved_metrics / "final_metrics.csv")
+    if confusion_df is None:
+        confusion_df = pd.read_csv(resolved_metrics / "confusion_matrix.csv")
+    if predictions_df is None:
+        predictions_df = pd.read_csv(resolved_metrics / "predictions.csv")
+    if fi_df is None:
+        fi_df = pd.read_csv(resolved_metrics / "feature_importance.csv")
+    if raw_perm_df is None:
+        raw_perm_df = _derive_raw_perm_from_fi(fi_df)
+    if ea_df is None:
+        ea_df = pd.read_csv(resolved_metrics / "error_analysis.csv")
+
+    y_val = data.validation[cfg.TARGET].to_numpy(dtype=int)
+    prob_val = pipe.predict_proba(data.validation[cfg.FEATURES])[:, 1]
+
+    paths = [
+        plot_tuning_overfitting(tuning_df, out_dir / EVAL_CHART_FILES[0]),
+        plot_threshold_optimization(y_val, prob_val, best_config, out_dir / EVAL_CHART_FILES[1]),
+        plot_final_test_evaluation(predictions_df, confusion_df, final_metrics_df, locked_threshold, out_dir / EVAL_CHART_FILES[2]),
+        plot_feature_importance(fi_df, raw_perm_df, out_dir / EVAL_CHART_FILES[3]),
+        plot_error_analysis_and_drift(
+            ea_df,
+            data.train["promised_days"],
+            data.validation["promised_days"],
+            test_df["promised_days"],
+            out_dir / EVAL_CHART_FILES[4],
+        ),
+    ]
+
+    for p in paths:
+        if not p.is_file() or p.stat().st_size < 20_000:
+            raise AssertionError(f"Biểu đồ không hợp lệ hoặc quá nhỏ: {p}")
+    return paths
+
+
 def run_interpretation(
     metrics_dir: Path | None = None,
     report_path: Path | None = None,
-    author: str = "Thành viên 3 – Nhóm 5",
-    mssv: str = "",
+    eval_dir: Path | None = None,
+    charts_only: bool = False,
+    author: str = "Đỗ Thành Trực – Thành viên 3",
+    mssv: str = "2451062043",
 ) -> dict:
-    """Chạy toàn bộ Nhiệm vụ 07: Feature Importance, Error Analysis và xuất report_tv3.docx."""
-    print("=== NHIỆM VỤ 07 (TV3): GIẢI THÍCH MÔ HÌNH, PHÂN TÍCH LỖI & BÁO CÁO WORD ===")
+    """Chạy toàn bộ Nhiệm vụ 07: Feature Importance, Error Analysis, 5 biểu đồ PNG và báo cáo Word."""
+    print("=== NHIỆM VỤ 07 (TV3): GIẢI THÍCH MÔ HÌNH, PHÂN TÍCH LỖI, BIỂU ĐỒ & BÁO CÁO WORD ===")
     print(
         f"Môi trường hiện tại : Python {sys.version.split()[0]} | "
         f"pandas {pd.__version__} | scikit-learn {sklearn.__version__}"
@@ -954,6 +1577,7 @@ def run_interpretation(
 
     resolved_dir = Path(metrics_dir) if metrics_dir is not None else cfg.REPORTS / "metrics"
     out_report = Path(report_path) if report_path is not None else cfg.REPORTS / "report_tv3.docx"
+    out_eval = Path(eval_dir) if eval_dir is not None else DEFAULT_EVAL_FIGURES_DIR
 
     snapshots = snapshot_protected_files(resolved_dir)
     data = prepare_data()
@@ -966,7 +1590,27 @@ def run_interpretation(
     confusion_df = pd.read_csv(resolved_dir / "confusion_matrix.csv")
     predictions_df = pd.read_csv(resolved_dir / "predictions.csv")
 
-    print("\n[1/4] Tính Feature Importance (trọng số chuẩn hóa & Permutation Importance):")
+    if charts_only:
+        print(f"\n[Chế độ --charts-only] Vẽ lại 5 biểu đồ PNG vào {out_eval}:")
+        chart_paths = generate_evaluation_charts(
+            data=data,
+            test_df=test_df,
+            best_config=best_config,
+            pipe=pipe,
+            tuning_df=tuning_df,
+            final_metrics_df=final_metrics_df,
+            confusion_df=confusion_df,
+            predictions_df=predictions_df,
+            metrics_dir=resolved_dir,
+            eval_dir=out_eval,
+        )
+        for cp in chart_paths:
+            print(f"  -> {cp.name} ({cp.stat().st_size:,} bytes)")
+        verify_no_test_retuning(resolved_dir, snapshots)
+        print("Kiểm chứng bất biến 5 tệp khóa: PASS")
+        return {"chart_paths": chart_paths}
+
+    print("\n[1/5] Tính Feature Importance (trọng số chuẩn hóa & Permutation Importance):")
     fi_df, raw_perm_df = compute_feature_importance(data, test_df, pipe)
     fi_path = resolved_dir / "feature_importance.csv"
     fi_df.to_csv(fi_path, index=False)
@@ -980,7 +1624,7 @@ def run_interpretation(
     print("\nTop 8 đặc trưng gốc theo Permutation Importance (AP trên Validation & Test):")
     print(raw_perm_df.head(8).drop(columns=["description"]).round(5).to_string(index=False))
 
-    print("\n[2/4] Phân tích lỗi đa chiều trên tập Test & dịch chuyển phân phối:")
+    print("\n[2/5] Phân tích lỗi đa chiều trên tập Test & dịch chuyển phân phối:")
     ea_df = compute_error_analysis(data, test_df, predictions_df, pipe, locked_threshold)
     ea_path = resolved_dir / "error_analysis.csv"
     ea_df.to_csv(ea_path, index=False)
@@ -1006,7 +1650,26 @@ def run_interpretation(
         ].round(2).to_string(index=False)
     )
 
-    print("\n[3/4] Tạo và kiểm định báo cáo Word reports/report_tv3.docx:")
+    print(f"\n[3/5] Vẽ và kiểm tra 5 biểu đồ PNG Giai đoạn 3 tại {out_eval}:")
+    chart_paths = generate_evaluation_charts(
+        data=data,
+        test_df=test_df,
+        best_config=best_config,
+        pipe=pipe,
+        tuning_df=tuning_df,
+        final_metrics_df=final_metrics_df,
+        confusion_df=confusion_df,
+        predictions_df=predictions_df,
+        fi_df=fi_df,
+        raw_perm_df=raw_perm_df,
+        ea_df=ea_df,
+        metrics_dir=resolved_dir,
+        eval_dir=out_eval,
+    )
+    for cp in chart_paths:
+        print(f"  -> {cp.name} ({cp.stat().st_size:,} bytes)")
+
+    print("\n[4/5] Tạo và kiểm định báo cáo Word reports/report_tv3.docx:")
     generate_report_tv3_docx(
         report_path=out_report,
         template_path=cfg.REPORTS / "report_tv2.docx",
@@ -1022,7 +1685,7 @@ def run_interpretation(
     )
     print(f"  -> Đã xuất và kiểm định XML thành công: {out_report} ({out_report.stat().st_size:,} bytes)")
 
-    print("\n[4/4] Kiểm chứng bất biến (không tối ưu lại theo Test):")
+    print("\n[5/5] Kiểm chứng bất biến (không tối ưu lại theo Test):")
     verify_no_test_retuning(resolved_dir, snapshots)
     print("  -> Toàn bộ 5 tệp chốt (best_params.json, tuning_results, final_metrics, confusion_matrix, predictions): PASS")
 
@@ -1030,6 +1693,7 @@ def run_interpretation(
         "feature_importance": fi_df,
         "raw_permutation": raw_perm_df,
         "error_analysis": ea_df,
+        "chart_paths": chart_paths,
         "report_path": out_report,
     }
 
@@ -1049,21 +1713,34 @@ def main():
         help="Đường dẫn xuất báo cáo Word (mặc định reports/report_tv3.docx).",
     )
     parser.add_argument(
+        "--eval-dir",
+        type=Path,
+        default=None,
+        help="Thư mục xuất 5 biểu đồ PNG (mặc định reports/evaluation).",
+    )
+    parser.add_argument(
+        "--charts-only",
+        action="store_true",
+        help="Chỉ vẽ lại 5 biểu đồ PNG từ kết quả đã lưu, không ghi đè CSV/DOCX.",
+    )
+    parser.add_argument(
         "--author",
         type=str,
-        default="Thành viên 3 – Nhóm 5",
+        default="Đỗ Thành Trực – Thành viên 3",
         help="Tên tác giả hiển thị trong báo cáo Word.",
     )
     parser.add_argument(
         "--mssv",
         type=str,
-        default="",
+        default="2451062043",
         help="Mã số sinh viên hiển thị trong báo cáo Word (nếu có).",
     )
     args = parser.parse_args()
     run_interpretation(
         metrics_dir=args.metrics_dir,
         report_path=args.report_path,
+        eval_dir=args.eval_dir,
+        charts_only=args.charts_only,
         author=args.author,
         mssv=args.mssv,
     )

@@ -228,6 +228,12 @@ Olist_Late_Delivery_Prediction/
 |   |-- eda/                         # Bảng tổng hợp EDA trên Train (TV1)
 |   |-- figures/                     # Biểu đồ EDA (TV1)
 |   |-- modeling/                    # Biểu đồ & bảng gốc notebook 12 (TV2)
+|   |-- evaluation/                  # 5 biểu đồ đánh giá & giải thích Giai đoạn 3 (TV3)
+|   |   |-- 01_tuning_overfitting_comparison.png
+|   |   |-- 02_validation_threshold_optimization.png
+|   |   |-- 03_final_test_evaluation.png
+|   |   |-- 04_feature_importance.png
+|   |   `-- 05_error_analysis_and_drift.png
 |   |-- metrics/                     # Toàn bộ chỉ số chuẩn hóa (TV2 + TV3)
 |   |   |-- input_checks.csv
 |   |   |-- class_balance.csv
@@ -273,6 +279,7 @@ Olist_Late_Delivery_Prediction/
 | `reports/eda/` | Lưu các kết quả phân tích khám phá dữ liệu trên tập Train |
 | `reports/figures/` | Lưu các biểu đồ trực quan hóa EDA |
 | `reports/modeling/` | Lưu biểu đồ và 3 bảng gốc từ notebook 12 của Thành viên 2 |
+| `reports/evaluation/` | Lưu 5 biểu đồ PNG Giai đoạn 3 (Tuning/Overfitting, Ngưỡng, Đánh giá Test, Feature Importance, Lỗi & Drift) |
 | `reports/metrics/` | Lưu toàn bộ bảng chỉ số kiểm định, tối ưu, đánh giá Test, giải thích mô hình và ngưỡng chốt |
 | `tests/` | Chứa 32 bài kiểm thử tự động (`unittest`) cho dữ liệu, pipeline và dự đoán |
 
@@ -735,12 +742,16 @@ Quá trình tối ưu thực hiện trên 3 kỳ kiểm định chéo mở rộn
 
 Toàn bộ 68 cấu hình được đối chiếu thêm giữa điểm `Train` (`CV` và `Full Train`), `CV` và `Validation` trong [tuning_results.csv](reports/metrics/tuning_results.csv) (`68 × 36`), phân thành **47 Good Fit**, **12 Overfitting** và **9 Underfitting**. Các cấu hình cây sâu/boosting mạnh đều thể hiện Overfitting rõ trên `Train` so với `Validation`, trong khi `Logistic Regression` giữ được khoảng cách tổng quát hóa nhỏ và ổn định.
 
+![So sánh tối ưu siêu tham số và chẩn đoán Overfitting/Underfitting](reports/evaluation/01_tuning_overfitting_comparison.png)
+
 ### 14.2. Chốt mô hình & Tối ưu ngưỡng trên Validation
 
 - **Mô hình đã chọn & khóa:** `Logistic Regression` (hạng CV `#1`, `Good Fit`) với `pipeline_params = {"model__C": 0.1, "model__class_weight": null, "model__l1_ratio": 0.0, "model__solver": "lbfgs"}`, `max_iter=2000`, `random_state=42`.
 - **Ngưỡng dự đoán cố định (`max_f1` trên `Validation`):** **`0,115349`** (`0.1153491273982223`, quét 12.236 mốc ngưỡng).
 - **Hiệu năng trên `Validation` (`12.237` đơn, `535` đơn trễ = `4,37%`):** `AP = 0,1250`, `ROC-AUC = 0,7689`, `Accuracy = 88,20%`, `Precision = 15,07%`, `Recall = 36,64%`, `F1 = 0,2135`, `F2 = 0,2848` (`TP=196`, `FP=1.105`, `FN=339`, `TN=10.597`, `1.301` cảnh báo — giảm **70,0%** cảnh báo sai so với mốc mặc định `3.684` FP của TV2).
 - **Nguyên tắc cô lập:** Toàn bộ Pipeline và ngưỡng được cố định trong [best_params.json](reports/metrics/best_params.json) với `locked_pipeline_spec.test_set_touched = false` trước khi mở tập `Test`.
+
+![Đường cong tối ưu ngưỡng phân loại trên tập Validation](reports/evaluation/02_validation_threshold_optimization.png)
 
 ### 14.3. Đánh giá cuối cùng trên tập Test
 
@@ -755,15 +766,22 @@ Tập `Test` (`14.265` đơn từ `2018-06-19 04:17:07`, `617` đơn trễ = `4,
 
 Trên tập `Test`, mô hình đạt `AP = 0,0812` (**gấp 1,88×** Dummy `0,0433`), `Precision = 6,89%` (**Lift 1,59×** so với tỷ lệ nền `4,33%`) và giữ nguyên độ nhạy `Recall = 36,95%` tương đương `Validation`. Ma trận nhầm lẫn chi tiết trên `Test` ([confusion_matrix.csv](reports/metrics/confusion_matrix.csv)): `TN = 10.568` (`74,08%`), `FP = 3.080` (`21,59%`), `FN = 389` (`2,73%`), `TP = 228` (`1,60%`).
 
+![Đánh giá cuối cùng trên tập Test: Confusion Matrix, ROC Curve và Precision-Recall Curve](reports/evaluation/03_final_test_evaluation.png)
+
 ### 14.4. Giải thích Feature Importance, Phân tích lỗi & Hạn chế
 
 - **Đặc trưng quan trọng nhất** ([feature_importance.csv](reports/metrics/feature_importance.csv), 46 biến sau mã hóa):
   - Theo độ lớn hệ số chuẩn hóa: `customer_state_AL` (`+0,9092`, OR `2,48`), `customer_state_PR` (`-0,6563`), `customer_state_MG` (`-0,6454`), `promised_days` (`-0,6246`, OR `0,54`), `customer_state_SP` (`-0,5476`), `customer_state_DF` (`-0,5187`), `customer_state_RJ` (`+0,4230`, OR `1,53`), `customer_state_MA` (`+0,4020`, OR `1,49`) và `same_state_ratio` (`-0,3081`).
   - Theo Permutation Importance: `promised_days` gây sụt giảm AP mạnh nhất trên cả `Validation` (`-0,0575`) lẫn `Test` (`-0,0406`).
+
+![Giải thích Feature Importance theo hệ số chuẩn hóa và Permutation Importance](reports/evaluation/04_feature_importance.png)
+
 - **Phân tích lỗi & dịch chuyển phân phối theo thời gian** ([error_analysis.csv](reports/metrics/error_analysis.csv), 42 phân khúc):
   - `promised_days` trung bình rút ngắn **-22,5%** từ `24,22` ngày (`Validation`) xuống `18,78` ngày (`Test`), trong khi tỷ lệ giao trễ thực tế giữ ở `4,33%`. Do đó điểm xác suất trung bình tăng từ `0,0626` lên `0,0906`, đẩy tỷ lệ cảnh báo từ `10,63%` lên `23,19%`.
   - **False Positive (`3.080` đơn):** tập trung ở các tuyến liên bang xa `>= 500 km` (`2.034/3.080 = 66,0%` tổng số FP) có hạn giao bị rút ngắn nhưng thực tế vẫn giao kịp.
   - **False Negative (`389` đơn):** tập trung ở đơn nội bang gần (`322/389 = 82,8%` tổng số FN, trung vị `promised_days = 8` ngày), do hệ số nội bang làm giảm điểm rủi ro trước các biến cố giao hàng chặng cuối.
+
+![Phân bố lỗi FP/FN theo tuyến vận chuyển và dịch chuyển phân phối promised_days](reports/evaluation/05_error_analysis_and_drift.png)
 - **Hạn chế:** mô hình tuyến tính chưa nắm bắt tương tác phi tuyến, không có dữ liệu vận hành theo thời gian thực (quá tải hãng vận chuyển, thời tiết, thời gian lấy hàng), chỉ xét đơn đã giao thành công và không tối ưu lại theo `Test`. Chi tiết đầy đủ được trình bày trong [report_tv3.docx](reports/report_tv3.docx).
 
 ### 14.5. Lưu hiện vật & Sử dụng chức năng dự đoán dữ liệu mới
@@ -810,6 +828,11 @@ predictor = load_predictor()  # tự động kiểm tra toàn vẹn SHA-256
 | [reports/metrics/predictions.csv](reports/metrics/predictions.csv) | Kết quả dự đoán và xếp hạng rủi ro `14.265` đơn Test (`14.265 × 10`) |
 | [reports/metrics/feature_importance.csv](reports/metrics/feature_importance.csv) | Hệ số, Odds Ratio và Permutation Importance (`46 × 14`) |
 | [reports/metrics/error_analysis.csv](reports/metrics/error_analysis.csv) | Phân tích lỗi theo 5 chiều và dịch chuyển phân phối (`42 × 20`) |
+| [reports/evaluation/01_tuning_overfitting_comparison.png](reports/evaluation/01_tuning_overfitting_comparison.png) | Biểu đồ so sánh `Train`/`CV`/`Validation AP` & 68 cấu hình Overfitting/Underfitting |
+| [reports/evaluation/02_validation_threshold_optimization.png](reports/evaluation/02_validation_threshold_optimization.png) | Đường cong `Precision`/`Recall`/`F1`/`F2` theo ngưỡng & mốc chốt `0,115349` |
+| [reports/evaluation/03_final_test_evaluation.png](reports/evaluation/03_final_test_evaluation.png) | 3 hình ghép Test: Confusion Matrix, ROC (`AUC=0,6687`), PR (`AP=0,0812` vs `0,0433`) |
+| [reports/evaluation/04_feature_importance.png](reports/evaluation/04_feature_importance.png) | Biểu đồ thanh ngang Top `β`/Odds Ratio và Top Permutation Importance |
+| [reports/evaluation/05_error_analysis_and_drift.png](reports/evaluation/05_error_analysis_and_drift.png) | Phân bố lỗi `FP`/`FN` theo tuyến và dịch chuyển phân phối `promised_days` |
 | [bao_cao_thanh_vien_3.md](bao_cao_thanh_vien_3.md) | Báo cáo Markdown tổng kết Giai đoạn 3 và xác nhận bàn giao cho nhóm |
 | [reports/report_tv3.docx](reports/report_tv3.docx) | Báo cáo Word tổng hợp Giai đoạn 3 của Thành viên 3 |
 | [reports/project_checklist.md](reports/project_checklist.md) | Checklist 32 hạng mục và nhật ký kiểm chứng chạy lại toàn dự án |

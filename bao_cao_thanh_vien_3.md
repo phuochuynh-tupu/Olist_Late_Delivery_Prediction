@@ -4,8 +4,8 @@
 
 | Thông tin | Nội dung |
 |---|---|
-| Họ và tên | Thành viên 3 |
-| Mã số sinh viên | Chờ bổ sung |
+| Họ và tên | Đỗ Thành Trực |
+| Mã số sinh viên | 2451062043 |
 | Nhóm | 5 |
 | Môn | Máy học |
 | Đề tài | Dự đoán khả năng giao hàng trễ của đơn hàng thương mại điện tử sử dụng dữ liệu Olist và Machine Learning |
@@ -59,6 +59,10 @@ Cấu hình `Logistic Regression` chốt có `pipeline_params = {"model__C": 0.1
 
 So với cấu hình mặc định của Thành viên 2, ngưỡng chốt giúp tăng `F1` từ `0,1621` lên `0,2135` (`+0,0514`), tăng `Precision` từ `9,17%` lên `15,07%` và cắt giảm **70,0%** số cảnh báo sai (`3.684 → 1.105` đơn).
 
+![So sánh tối ưu siêu tham số và chẩn đoán Overfitting/Underfitting](reports/evaluation/01_tuning_overfitting_comparison.png)
+
+![Đường cong tối ưu ngưỡng phân loại trên tập Validation](reports/evaluation/02_validation_threshold_optimization.png)
+
 ### Kết quả đánh giá cuối cùng trên tập Test
 
 Pipeline đã khóa chỉ được huấn luyện trên Train (`63.476` đơn), giữ nguyên siêu tham số và ngưỡng `0,115349` khi mở Test (`14.265` đơn từ `19/06/2018 04:17:07`, `617` đơn trễ = `4,33%`) một lần duy nhất. Ranh giới thời gian giữa Validation và Test được xác nhận nghiêm ngặt (`last_val_delivery = 19/06/2018 02:44:33 < first_test_approval = 19/06/2018 04:17:07`).
@@ -77,6 +81,8 @@ Trên tập Test, mô hình vượt Dummy Baseline ở các chỉ số xếp h�
 | **Đúng hạn / sớm** | **10.568** (`TN`, 74,08%) | **3.080** (`FP`, 21,59%) |
 | **Giao trễ** | **389** (`FN`, 2,73%) | **228** (`TP`, 1,60%) |
 
+![Đánh giá cuối cùng trên tập Test: Confusion Matrix, ROC Curve và Precision-Recall Curve](reports/evaluation/03_final_test_evaluation.png)
+
 ### Giải thích mô hình, phân tích lỗi và chức năng dự đoán
 
 - **Đặc trưng ảnh hưởng mạnh nhất:** theo hệ số chuẩn hóa `β`, các yếu tố chính gồm `customer_state_AL` (`+0,9092`, OR `2,482`), `customer_state_PR` (`-0,6563`), `customer_state_MG` (`-0,6454`), `promised_days` (`-0,6246`, OR `0,535`), `customer_state_SP` (`-0,5476`), `customer_state_DF` (`-0,5187`), `customer_state_RJ` (`+0,4230`, OR `1,527`), `customer_state_MA` (`+0,4020`, OR `1,495`) và `same_state_ratio` (`-0,3081`, OR `0,735`). Theo Permutation Importance trên 20 đặc trưng gốc, `promised_days` gây sụt giảm AP mạnh nhất trên cả Validation (`0,0575`) lẫn Test (`0,0406`).
@@ -85,6 +91,10 @@ Trên tập Test, mô hình vượt Dummy Baseline ở các chỉ số xếp h�
   - **False Negative (`389` đơn):** tập trung ở đơn nội bang gần (`322/389 = 82,8%` tổng số FN; tỷ lệ cùng bang TB `82,8%`, trung vị `promised_days = 8,0` ngày, xác suất dự đoán TB `0,0813`).
 - **Đóng gói & dự đoán dữ liệu mới:** đối tượng `sklearn.pipeline.Pipeline` (`['prep', 'model']`) được lưu tại `models/best_model.joblib` (`2.963` bytes, `SHA-256: ff2f98b2bdc59179ab66fd12c7b2121f3121c9abc6854be4f1fb024bac385ec3`). Script `scripts/predict.py` tự động xác minh SHA-256, chuẩn hóa 20 đặc trưng (chống rò rỉ cột dư, xử lý `NaN`/`None`/`""`/`"UNKNOWN"`), hỗ trợ dự đoán qua Python API và CLI (`--demo`, `--input`, `--json`).
 - **Kiểm thử & khả năng tái lập:** toàn bộ dự án đạt **32/32** bài kiểm thử tự động (`10` `test_data.py` + `9` `test_tv2.py` + `13` `test_predict.py`).
+
+![Giải thích Feature Importance theo hệ số chuẩn hóa và Permutation Importance](reports/evaluation/04_feature_importance.png)
+
+![Phân bố lỗi FP/FN theo tuyến vận chuyển và dịch chuyển phân phối promised_days](reports/evaluation/05_error_analysis_and_drift.png)
 
 ### Hạn chế và hướng cải tiến
 
@@ -103,6 +113,7 @@ Thành viên 3 xác nhận đã hoàn thành toàn bộ phần việc tối ưu 
 - Tệp kiểm thử dự đoán [test_predict.py](tests/test_predict.py) (`13/13` kiểm thử đạt; toàn dự án `32/32` đạt).
 - Mô hình đã huấn luyện và khóa [best_model.joblib](models/best_model.joblib) (`2.963` bytes).
 - Bảy tệp kết quả chuẩn trong `reports/metrics/`: [tuning_results.csv](reports/metrics/tuning_results.csv), [best_params.json](reports/metrics/best_params.json), [final_metrics.csv](reports/metrics/final_metrics.csv), [confusion_matrix.csv](reports/metrics/confusion_matrix.csv), [predictions.csv](reports/metrics/predictions.csv), [feature_importance.csv](reports/metrics/feature_importance.csv) và [error_analysis.csv](reports/metrics/error_analysis.csv).
+- Năm biểu đồ PNG trong `reports/evaluation/`: [01_tuning_overfitting_comparison.png](reports/evaluation/01_tuning_overfitting_comparison.png), [02_validation_threshold_optimization.png](reports/evaluation/02_validation_threshold_optimization.png), [03_final_test_evaluation.png](reports/evaluation/03_final_test_evaluation.png), [04_feature_importance.png](reports/evaluation/04_feature_importance.png) và [05_error_analysis_and_drift.png](reports/evaluation/05_error_analysis_and_drift.png).
 - Báo cáo Word [report_tv3.docx](reports/report_tv3.docx), báo cáo Markdown này và checklist kiểm chứng [project_checklist.md](reports/project_checklist.md).
 - Tài liệu dự án [README.md](README.md) và [requirements.txt](requirements.txt) (UTF-8, `15/15` gói đã kiểm chứng).
 
@@ -110,7 +121,7 @@ Thành viên 3 xác nhận đã hoàn thành toàn bộ phần việc tối ưu 
 
 | Thông tin bàn giao | Nội dung |
 |---|---|
-| Người bàn giao | Thành viên 3 |
+| Người bàn giao | Đỗ Thành Trực – Thành viên 3 |
 | Người tiếp nhận | Huỳnh Hữu Phước (TV1 – Nhóm trưởng) & Ngô Hoàng Long (TV2) |
 | Ngày hoàn thành | 22/12/2026 |
 | Ngày bàn giao | 22/12/2026 |
