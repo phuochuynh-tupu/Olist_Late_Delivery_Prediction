@@ -5,6 +5,7 @@
 | Thông tin | Nội dung |
 |---|---|
 | Họ và tên | Huỳnh Hữu Phước (Nhóm trưởng) |
+| Mã sô sinh viên | 2451060004 |
 | Nhóm | 5 |
 | Môn | Máy học |
 | Đề tài | Dự đoán khả năng giao hàng trễ của đơn hàng thương mại điện tử sử dụng dữ liệu Olist và Machine Learning |
