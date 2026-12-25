@@ -34,11 +34,11 @@ from sklearn.metrics import (
 
 if __package__:
     from . import config as cfg
-    from .model_tuning import build_locked_pipeline, load_best_params
+    from .model_tuning import load_evaluation_pipeline, load_best_params
     from .preprocessing import prepare_data
 else:
     import config as cfg
-    from model_tuning import build_locked_pipeline, load_best_params
+    from model_tuning import load_evaluation_pipeline, load_best_params
     from preprocessing import prepare_data
 
 
@@ -1515,11 +1515,11 @@ def generate_evaluation_charts(
         data = prepare_data()
     if test_df is None:
         test_df = pd.read_csv(cfg.PROCESSED / "test.csv")
-    if best_config is None:
-        best_config = load_best_params(metrics_dir=resolved_metrics)
     if pipe is None:
-        pipe, locked_threshold = build_locked_pipeline(data=data, best_config=best_config)
+        pipe, locked_threshold, best_config = load_evaluation_pipeline(data, resolved_metrics)
     else:
+        if best_config is None:
+            best_config = load_best_params(metrics_dir=resolved_metrics)
         locked_threshold = float(best_config["threshold_optimization"]["locked_threshold"])
 
     if tuning_df is None:
@@ -1581,8 +1581,7 @@ def run_interpretation(
 
     snapshots = snapshot_protected_files(resolved_dir)
     data = prepare_data()
-    best_config = load_best_params(metrics_dir=resolved_dir)
-    pipe, locked_threshold = build_locked_pipeline(data=data, best_config=best_config)
+    pipe, locked_threshold, best_config = load_evaluation_pipeline(data, resolved_dir)
 
     test_df = pd.read_csv(cfg.PROCESSED / "test.csv")
     tuning_df = pd.read_csv(resolved_dir / "tuning_results.csv")

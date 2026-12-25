@@ -1104,7 +1104,32 @@ def build_locked_pipeline(
     return pipe, threshold
 
 
-def validate_best_params(best_config: dict, data) -> None:
+def load_evaluation_pipeline(data, metrics_dir: Path):
+    """Nạp đúng mô hình đã bàn giao và kiểm tra Validation trước khi đánh giá."""
+    if __package__:
+        from .predict import load_predictor
+    else:
+        from predict import load_predictor
+
+    predictor = load_predictor(params_path=metrics_dir / "best_params.json")
+    config = predictor.metadata
+    artifact = config.get("saved_model_artifact", {})
+    if not artifact.get("sha256"):
+        raise ValueError("Thiếu SHA-256 của mô hình đã bàn giao.")
+    if artifact.get("decision_threshold") != predictor.threshold:
+        raise ValueError("Ngưỡng của mô hình đã lưu khác ngưỡng chốt.")
+    estimator = predictor.pipeline.named_steps["model"]
+    if type(estimator).__name__ != config["estimator_class"]:
+        raise ValueError("Mô hình đã lưu khác loại mô hình đã chốt.")
+    for name, value in _restore_pipeline_params(config["pipeline_params"]).items():
+        key = name.removeprefix("model__")
+        if not name.startswith("model__") or getattr(estimator, key, object()) != value:
+            raise ValueError(f"Siêu tham số không khớp: {name}")
+    validate_best_params(config, data, predictor=predictor)
+    return predictor.pipeline, predictor.threshold, config
+
+
+def validate_best_params(best_config: dict, data, *, predictor=None) -> None:
     """Kiểm tra tính đầy đủ và khả năng tái lập chính xác Pipeline + ngưỡng trên Validation."""
     required_keys = {
         "selected_model",
@@ -1133,7 +1158,11 @@ def validate_best_params(best_config: dict, data) -> None:
     if not (0.0 < threshold < 1.0):
         raise ValueError(f"Ngưỡng chốt ngoài khoảng (0, 1): {threshold}")
 
-    pipe, loaded_thr = build_locked_pipeline(data=data, best_config=best_config)
+    if predictor is None:
+        # Chỉ huấn luyện lại khi đang chọn hoặc tạo mô hình.
+        pipe, loaded_thr = build_locked_pipeline(data=data, best_config=best_config)
+    else:
+        pipe, loaded_thr = predictor.pipeline, predictor.threshold
     if not np.isclose(loaded_thr, threshold, atol=1e-12, rtol=0.0):
         raise ValueError("Ngưỡng đọc lại từ Pipeline chốt không khớp.")
 

@@ -2,7 +2,7 @@
 
 Nhiệm vụ 05 (Thành viên 3 – Tuần 3):
 - Nạp cấu hình đã khóa từ `reports/metrics/best_params.json`.
-- Chỉ huấn luyện Pipeline trên tập Train (`63.476` đơn), giữ nguyên ngưỡng
+- Nạp Pipeline đã lưu từ models/best_model.joblib, giữ nguyên ngưỡng
   đã chọn trên Validation (`locked_threshold`).
 - Mở tập Test (`14.265` đơn) một lần duy nhất để đánh giá cuối cùng;
   tuyệt đối không sử dụng Test để chỉnh mô hình hay ngưỡng.
@@ -25,9 +25,7 @@ if __package__:
     from .baseline import make_baseline
     from .model_tuning import (
         _threshold_metrics,
-        build_locked_pipeline,
-        load_best_params,
-        validate_best_params,
+        load_evaluation_pipeline,
     )
     from .preprocessing import make_pipeline, make_preprocessor, prepare_data
 else:
@@ -35,9 +33,7 @@ else:
     from baseline import make_baseline
     from model_tuning import (
         _threshold_metrics,
-        build_locked_pipeline,
-        load_best_params,
-        validate_best_params,
+        load_evaluation_pipeline,
     )
     from preprocessing import make_pipeline, make_preprocessor, prepare_data
 
@@ -227,14 +223,11 @@ def evaluate_on_test(data=None, metrics_dir: Path | None = None) -> dict:
     best_params_path = resolved_dir / "best_params.json"
     snapshot_bytes = best_params_path.read_bytes()
 
-    best_config = load_best_params(metrics_dir=resolved_dir)
-    validate_best_params(best_config, data)
+    pipe, locked_threshold, best_config = load_evaluation_pipeline(data, resolved_dir)
 
     test_df = pd.read_csv(cfg.PROCESSED / "test.csv")
     test_checks = verify_test_data(data, test_df)
 
-    # Chỉ fit Pipeline đã chốt trên Train; giữ cố định hoàn toàn ngưỡng từ Validation.
-    pipe, locked_threshold = build_locked_pipeline(data=data, best_config=best_config)
     selected_model = str(best_config["selected_model"])
 
     y_train = data.train[cfg.TARGET].to_numpy()

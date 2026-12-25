@@ -390,9 +390,9 @@ python scripts/model_comparison.py
 # 2. Kiểm tra tái lập Pipeline & bảng so sánh TV2 trong bộ nhớ (bỏ qua KNN cho nhanh)
 python scripts/model_tuning.py --mode check --skip-knn
 
-# 3. Lưu lại Pipeline đã khóa (models/best_model.joblib) và kiểm định tái nạp
-#    (dùng --mode all nếu muốn chạy lại toàn bộ 204 lượt fit CV từ đầu)
-python scripts/model_tuning.py --mode save
+# 3. Kiểm tra mô hình bàn giao và ngưỡng đã lưu, không huấn luyện lại.
+#    --mode save chỉ dùng để tạo lại mô hình, có thể ghi đè bản đã bàn giao.
+python -m unittest discover -s tests -p "test_predict.py" -v
 
 # 4. Đánh giá cuối cùng trên tập Test (dùng --no-export để chỉ kiểm tra trong bộ nhớ)
 python scripts/evaluate.py --no-export
