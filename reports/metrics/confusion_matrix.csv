@@ -1,0 +1,5 @@
+split,actual_label,actual_name,predicted_label,predicted_name,outcome,is_correct,count,percent_of_total,percent_of_actual,percent_of_predicted
+test,0,Đúng hạn / sớm,0,Đúng hạn / sớm,TN,True,10568,74.08342096039257,77.43259085580304,96.44975814547777
+test,0,Đúng hạn / sớm,1,Cảnh báo trễ,FP,False,3080,21.5913073957238,22.56740914419695,93.10761789600967
+test,1,Giao trễ,0,Đúng hạn / sớm,FN,False,389,2.7269540834209605,63.04700162074554,3.5502418545222234
+test,1,Giao trễ,1,Cảnh báo trễ,TP,True,228,1.598317560462671,36.95299837925446,6.892382103990326
