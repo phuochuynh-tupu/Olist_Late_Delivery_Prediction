@@ -21,7 +21,7 @@
 
 ## 2. Bảng kiểm tra sản phẩm theo phân công 3 tuần (33 hạng mục)
 
-### Tuần 1 — Thành viên 1 (Data Engineering & EDA, 10/11 hoàn thành)
+### Tuần 1 — Thành viên 1 (Data Engineering & EDA, 11/11 hoàn thành)
 
 | Mã | Hạng mục | Sản phẩm chính | Trạng thái |
 | --- | --- | --- | --- |
@@ -35,7 +35,7 @@
 | 08 | Xuất Train/Validation/Test & Data Dictionary | [train.csv](../data/processed/train.csv), [validation.csv](../data/processed/validation.csv), [test.csv](../data/processed/test.csv), [data_dictionary.csv](../data/processed/data_dictionary.csv) | [x] Đạt |
 | 09 | EDA trên Train & biểu đồ trực quan | [06_eda.ipynb](../notebooks/06_eda.ipynb), `reports/eda/*.csv`, `reports/figures/*.png` | [x] Đạt |
 | 10 | Script xử lý dữ liệu & kiểm thử tự động | [data_loader.py](../scripts/data_loader.py), [test_data.py](../tests/test_data.py) (`10/10 OK`) | [x] Đạt |
-| 11 | Báo cáo Word tổng hợp toàn nhóm | `reports/final_report.docx` | [ ] Chờ TV1 tổng hợp sau Tuần 3 |
+| 11 | Báo cáo Word tổng hợp toàn nhóm | `reports/final_report.docx` | [x] Hoàn thành |
 
 ### Tuần 2 — Thành viên 2 (Preprocessing & Modeling, 10/11 hoàn thành)
 
@@ -103,9 +103,3 @@ Toàn bộ 8 bước dưới đây được chạy trực tiếp tại thư mụ
 
 ---
 
-## 5. Hạng mục còn lại trước khi bàn giao cuối cùng
-
-*(Thành viên 3 đã hoàn tất 10/10 nhiệm vụ thực hiện; phần Dashboard Power BI được lược bỏ theo yêu cầu của Nhóm trưởng.)*
-
-1. **TV1 — Nhiệm vụ 11:** Tổng hợp nội dung từ TV2 và TV3 ([bao_cao_thanh_vien_3.md](../bao_cao_thanh_vien_3.md), [report_tv3.docx](report_tv3.docx)) vào báo cáo Word toàn nhóm (`reports/final_report.docx`).
-2. **TV2 — Nhiệm vụ 11:** Bổ sung kết quả Test và nhận xét chính của TV3 vào slide thuyết trình (`presentation/final_presentation.pptx`).
